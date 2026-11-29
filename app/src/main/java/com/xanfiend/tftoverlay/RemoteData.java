@@ -34,7 +34,7 @@ public final class RemoteData {
 
     private static final String TAG = "TFTScryer";
     private static final String URL =
-            "https://raw.githubusercontent.com/Xanfiend/tft-overlay/main/data/setdata.json";
+            "https://raw.githubusercontent.com/RvxDevLV/tft-overlay/main/data/setdata.json";
     private static final String CACHE = "setdata-cache.json";
 
     private RemoteData(){}
@@ -101,7 +101,7 @@ public final class RemoteData {
     /** Overlay validated JSON onto SetData. Returns true if applied. Everything is
      *  parsed first and SetData is assigned last, so a bad value throws before any
      *  field changes and can never leave the set half-updated. */
-    private static boolean apply(JSONObject o) throws Exception {
+    static boolean apply(JSONObject o) throws Exception {
         if(!validate(o)) return false;
         String setName = o.getString("setName");
         String patch = o.optString("patch", SetData.PATCH);
@@ -114,18 +114,27 @@ public final class RemoteData {
         // pool. Malformed/absent event data clears the fields; it can never
         // corrupt the primary set (validated separately).
         JSONObject ev = o.optJSONObject("event");
-        boolean hasEvent = ev != null && validRosterShape(ev);
         String evName = null; int[] evSize = null; String[][] evChamps = null; String[] evGods = null;
-        if(hasEvent){
-            evName = ev.optString("name", "Event");
-            JSONArray esize = ev.optJSONArray("size");
-            if(esize != null && esize.length() >= 6 && esize.length() <= 8){
-                int[] es = ints(esize);
-                if(positive(es)) evSize = es;   // else keep the standard pool sizes in event mode
+        if(ev != null && validRosterShape(ev)){
+            try{
+                JSONArray esize = ev.optJSONArray("size");
+                int[] es = null;
+                if(esize != null && esize.length() >= 6 && esize.length() <= 8){
+                    es = ints(esize);
+                    if(!positive(es)) throw new Exception("event size not positive");
+                }
+                String[][] ec = tiers(ev.getJSONArray("champs"));
+                // event tiers beyond the size row would read as 0 copies left in Pool.remaining
+                if((es != null ? es : sz).length < ec.length) throw new Exception("event size row too short");
+                JSONArray eg = ev.optJSONArray("gods");
+                evGods = eg != null ? strings(eg) : null;
+                evName = ev.optString("name", "Event");
+                evSize = es; evChamps = ec;
+            }catch(Exception e){
+                // a bad event block must not cost users the valid main set
+                Log.w(TAG, "event roster ignored: " + e.getMessage());
+                evName = null; evSize = null; evChamps = null; evGods = null;
             }
-            evChamps = tiers(ev.getJSONArray("champs"));
-            JSONArray eg = ev.optJSONArray("gods");
-            if(eg != null) evGods = strings(eg);
         }
 
         // the SetData statics outlive the service: restore the standard roster
