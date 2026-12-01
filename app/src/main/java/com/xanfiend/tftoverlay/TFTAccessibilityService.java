@@ -66,7 +66,10 @@ public class TFTAccessibilityService extends AccessibilityService {
                 String p = pkg.toString();
                 // ignore own overlay windows and core system — not real app switches
                 if(p.equals("com.xanfiend.tftoverlay") || p.equals("com.android.systemui") || p.equals("android")) return;
-                if(!p.equals("com.riotgames.league.teamfighttactics")) OverlayService.setOverlayVisible(false);
+                if(!p.equals("com.riotgames.league.teamfighttactics")){
+                    OverlayService.setOverlayVisible(false);
+                    OverlayService.stopHuntIfRunning();   // never auto-tap another app
+                }
             }
         } catch(Exception e) {
             android.util.Log.e("TFTScryer", "onAccessibilityEvent err: " + e.getMessage());
