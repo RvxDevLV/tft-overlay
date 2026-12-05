@@ -11,7 +11,7 @@ permissions:
 
 # one release build at a time, so a slower older run can't overwrite a newer APK
 concurrency:
-  group: release
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
