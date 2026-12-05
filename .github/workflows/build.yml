@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [ main, master ]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -37,11 +38,13 @@ jobs:
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Decode keystore
+        if: github.event_name != 'pull_request'
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > $RUNNER_TEMP/tftscryer.keystore
           echo "KEYSTORE_FILE=$RUNNER_TEMP/tftscryer.keystore" >> $GITHUB_ENV
 
       - name: Build signed release APK
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -49,6 +52,7 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
+        if: github.event_name != 'pull_request'
         run: |
           VERSION=$(grep 'versionName' app/build.gradle | sed 's/.*"\(.*\)".*/\1/')
           cp app/build/outputs/apk/release/app-release.apk tft-scryer-v${VERSION}.apk
@@ -56,20 +60,15 @@ jobs:
           echo "APK_VERSION=${VERSION}" >> $GITHUB_ENV
 
       - name: Upload APK artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: tft-scryer-apk
           path: tft-scryer-v*.apk
 
-      - name: Remove older APKs from the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view latest --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null \
-            | grep -E '^tft-scryer-v' | grep -vx "tft-scryer-v${APK_VERSION}.apk" \
-            | while read -r a; do gh release delete-asset latest "$a" --repo "$GITHUB_REPOSITORY" -y; done || true
 
       - name: Publish to Release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -81,3 +80,12 @@ jobs:
           body: |
             **v${{ env.APK_VERSION }}** — latest auto-built APK.
             Download **tft-scryer.apk** below, install on Android (allow unknown sources), grant overlay permission, and scout.
+
+      - name: Remove older APKs from the release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null \
+            | grep -E '^tft-scryer-v' | grep -vx "tft-scryer-v${APK_VERSION}.apk" \
+            | while read -r a; do gh release delete-asset latest "$a" --repo "$GITHUB_REPOSITORY" -y; done || true

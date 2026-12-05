@@ -181,7 +181,7 @@ private boolean lastTapOk;
     private boolean huntBandTop = true;
     private boolean huntBandLocked = false;
     private int huntBandMisses = 0;
-    private Runnable huntPollRunnable, huntCountdownRunnable;
+    private Runnable huntPollRunnable;
     // fast hunt capture: a held MediaProjection streams frames with no rate limit,
     // so the shop check runs ~3x per second instead of the accessibility API's
     // hard 1/sec screenshot ceiling. Granted via the capture dialog when arming
@@ -6993,7 +6993,6 @@ private boolean lastTapOk;
     private void stopHuntMode(boolean reopenPanel){
         huntMode=false;
         if(huntPollRunnable!=null){ boardHandler.removeCallbacks(huntPollRunnable); huntPollRunnable=null; }
-        if(huntCountdownRunnable!=null){ boardHandler.removeCallbacks(huntCountdownRunnable); huntCountdownRunnable=null; }
         releaseHuntCapture();
         hideStopButton();
         teardownStrayOverlays();
@@ -7208,7 +7207,6 @@ private boolean lastTapOk;
         super.onDestroy();
         _instance=null;
         if(huntPollRunnable!=null){ boardHandler.removeCallbacks(huntPollRunnable); huntPollRunnable=null; }
-        if(huntCountdownRunnable!=null){ boardHandler.removeCallbacks(huntCountdownRunnable); huntCountdownRunnable=null; }
         // also drop the untracked anonymous boardHandler callbacks (flash restorers,
         // hunt-buy chains, etc.) so none fire after shutdown holding a stale reference
         boardHandler.removeCallbacksAndMessages(null);

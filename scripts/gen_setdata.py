@@ -12,7 +12,7 @@ Two modes:
 
   gen_setdata.py --from-cdragon
       Rebuild the champ table from CommunityDragon's TFT data (same source and
-      set-picking heuristic as fetch_seticons.py), preserving the existing
+      set-picking heuristic as the old icon fetcher), preserving the existing
       setName / patch / size / gods unless you edit them. CDragon does NOT
       publish pool-bag sizes or the set's god list, so those are carried over
       from the current file — eyeball them against the patch notes.
