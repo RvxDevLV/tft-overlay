@@ -60,6 +60,10 @@ public class Pool {
     public boolean getPrivacySeen(){ return p.getBoolean("cfg_privacy_seen", false); }
     public void setPrivacySeen(boolean v){ p.edit().putBoolean("cfg_privacy_seen", v).apply(); }
 
+    // THE HUNT auto-taps the shop; true once the user accepted the Riot-rules warning
+    public boolean getHuntWarned(){ return p.getBoolean("cfg_hunt_warned", false); }
+    public void setHuntWarned(boolean v){ p.edit().putBoolean("cfg_hunt_warned", v).apply(); }
+
     private void touchRecent(String champ){
         recent.remove(champ);
         recent.add(0, champ);
