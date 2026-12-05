@@ -6828,6 +6828,7 @@ private boolean lastTapOk;
             Toast.makeText(this,"Mark a champion first — hold its name in the GRIMOIRE",Toast.LENGTH_LONG).show();
             return;
         }
+        if(!pool.getHuntWarned()){ showHuntWarning(); return; }
         closePanel();
         // Ask for a screen-capture token first: MediaProjection streams frames
         // continuously, so the hunt reacts ~3x faster than the accessibility
@@ -6840,6 +6841,24 @@ private boolean lastTapOk;
             ScanPermActivity.huntRequest=false;
             beginHunt(null);
         }
+    }
+
+    // One-time notice: auto-tapping is "taking actions on your behalf", which Riot's
+    // third-party policy says it acts on. The player decides, knowing the risk.
+    private void showHuntWarning(){
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(
+                new android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Dialog_Alert))
+            .setTitle("Auto-buy may break Riot's rules")
+            .setMessage("THE HUNT taps the shop for you. Riot's third-party policy lists "
+                    +"\"taking actions on your behalf (botting or scripting)\" and automation programs "
+                    +"as things it can act on, including account suspension. Riot has not approved "
+                    +"this app. Use it at your own risk, or only mark champions and tap them yourself.")
+            .setPositiveButton("I understand, start", new android.content.DialogInterface.OnClickListener(){
+                public void onClick(android.content.DialogInterface d, int w){ pool.setHuntWarned(true); startHuntMode(); }})
+            .setNegativeButton("Cancel", null)
+            .create();
+        dlg.getWindow().setType(wtype());   // a service has no activity window to attach to
+        dlg.show();
     }
 
     static void deliverHuntProjection(android.media.projection.MediaProjection mp){
