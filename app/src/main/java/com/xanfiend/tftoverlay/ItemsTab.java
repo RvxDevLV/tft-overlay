@@ -53,7 +53,7 @@ final class ItemsTab {
                 chip.setTypeface(null, sel?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
                 int chipBg = selA?GOLD : (selB?GREEN : CARD);
                 int chipBorder = sel?0xFFFFFFFF:EDGE;
-                chip.setBackground(s.box(chipBg,6,chipBorder,sel?2:1));
+                chip.setBackground(s.ui.box(chipBg,6,chipBorder,sel?2:1));
                 chip.setPadding(4,10,4,10);
                 LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(3,0,3,0); chip.setLayoutParams(chl);
                 chip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -74,7 +74,7 @@ final class ItemsTab {
             String result = ItemData.COMBOS[s.itemA][s.itemB];
             if(result==null) result="Unknown — verify item table";
             LinearLayout rCard=new LinearLayout(s); rCard.setOrientation(LinearLayout.VERTICAL);
-            rCard.setBackground(s.box(CARD,6,GOLD,2)); rCard.setPadding(14,12,14,12);
+            rCard.setBackground(s.ui.box(CARD,6,GOLD,2)); rCard.setPadding(14,12,14,12);
             LinearLayout.LayoutParams rcl=new LinearLayout.LayoutParams(-1,-2); rcl.setMargins(0,10,0,0); rCard.setLayoutParams(rcl);
             TextView rTop=new TextView(s);
             rTop.setText(ItemData.COMPONENT_SHORT[s.itemA]+" + "+ItemData.COMPONENT_SHORT[s.itemB]);
@@ -92,14 +92,14 @@ final class ItemsTab {
         // clear button
         if(s.itemA!=-1){
             Button clear=new Button(s); clear.setText("Clear"); clear.setAllCaps(false);
-            clear.setBackground(s.box(CARD,6,EDGE,1)); clear.setTextColor(ASH); clear.setTextSize(12);
+            clear.setBackground(s.ui.box(CARD,6,EDGE,1)); clear.setTextColor(ASH); clear.setTextSize(12);
             clear.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ s.itemA=-1; s.itemB=-1; s.showPanel(); } });
             LinearLayout.LayoutParams brl=new LinearLayout.LayoutParams(-2,-2); brl.setMargins(0,6,0,0); clear.setLayoutParams(brl);
             root.addView(clear);
         }
 
         // ── MY COMPONENTS — multi-select: tap all components you're holding, see every craftable item ──
-        s.addSecHdr(root, "MY COMPONENTS", ASH);
+        s.ui.addSecHdr(root, "MY COMPONENTS", ASH);
         int[][] hRows={{1,2,3,4,5},{6,7,8,9,10}};
         for(int[] hRow : hRows){
             LinearLayout hr=new LinearLayout(s); hr.setPadding(0,0,0,4);
@@ -109,7 +109,7 @@ final class ItemsTab {
                 hchip.setGravity(Gravity.CENTER); hchip.setTextSize(11);
                 hchip.setTextColor(held?0xFF000000:BONE);
                 hchip.setTypeface(null, held?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-                hchip.setBackground(s.box(held?GOLD:CARD,6,held?0xFFFFFFFF:EDGE,held?2:1));
+                hchip.setBackground(s.ui.box(held?GOLD:CARD,6,held?0xFFFFFFFF:EDGE,held?2:1));
                 hchip.setPadding(4,10,4,10);
                 LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(3,0,3,0); hchip.setLayoutParams(chl);
                 hchip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ s.itemsHeld[ci]=!s.itemsHeld[ci]; s.showPanel(); }});
@@ -125,7 +125,7 @@ final class ItemsTab {
             hClr.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ java.util.Arrays.fill(s.itemsHeld,false); s.showPanel(); }});
             root.addView(hClr);
             int craftCt=0; for(int ai:heldList) for(int bi:heldList){ if(bi<ai) continue; String cr=ItemData.COMBOS[ai][bi]; if(cr!=null&&!cr.isEmpty()) craftCt++; }
-            s.addSecHdr(root, "CRAFTABLE  ("+craftCt+")", GOLD);
+            s.ui.addSecHdr(root, "CRAFTABLE  ("+craftCt+")", GOLD);
             boolean anyCraft=false;
             for(int ai : heldList){
                 for(int bi : heldList){
@@ -134,7 +134,7 @@ final class ItemsTab {
                     if(res==null||res.isEmpty()) continue;
                     anyCraft=true;
                     LinearLayout rc=new LinearLayout(s); rc.setOrientation(LinearLayout.HORIZONTAL); rc.setGravity(Gravity.CENTER_VERTICAL);
-                    rc.setBackground(s.box(CARD,6,EDGE,1)); rc.setPadding(12,8,12,8);
+                    rc.setBackground(s.ui.box(CARD,6,EDGE,1)); rc.setPadding(12,8,12,8);
                     LinearLayout.LayoutParams rcl=new LinearLayout.LayoutParams(-1,-2); rcl.setMargins(0,0,0,4); rc.setLayoutParams(rcl);
                     TextView parts=new TextView(s); parts.setText(ItemData.COMPONENT_SHORT[ai]+" + "+ItemData.COMPONENT_SHORT[bi]);
                     parts.setTextColor(ASH); parts.setTextSize(10);
@@ -157,11 +157,11 @@ final class ItemsTab {
         tdiv.setTextColor(EDGE); tdiv.setTextSize(9); tdiv.setGravity(Gravity.CENTER); tdiv.setPadding(0,14,0,4);
         root.addView(tdiv);
 
-        s.addSecHdr(root, "TRAITS  ("+TraitData.TRAITS.length+")", GOLD);
+        s.ui.addSecHdr(root, "TRAITS  ("+TraitData.TRAITS.length+")", GOLD);
 
         for(String[] tr : TraitData.TRAITS){
             LinearLayout tRow=new LinearLayout(s); tRow.setGravity(Gravity.CENTER_VERTICAL);
-            tRow.setBackground(s.box(CARD,6,EDGE,1)); tRow.setPadding(10,8,10,8);
+            tRow.setBackground(s.ui.box(CARD,6,EDGE,1)); tRow.setPadding(10,8,10,8);
             LinearLayout.LayoutParams trl=new LinearLayout.LayoutParams(-1,-2); trl.setMargins(0,0,0,4); tRow.setLayoutParams(trl);
             TextView tName=new TextView(s); tName.setText(tr[0]);
             tName.setTextColor(BONE); tName.setTextSize(12); tName.setTypeface(null, android.graphics.Typeface.BOLD);
