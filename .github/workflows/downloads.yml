@@ -1,0 +1,21 @@
+name: Log downloads
+
+# Daily snapshot of each release file's download count into downloads.csv on the
+# `stats` branch (main stays clean, no release build is triggered).
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log download counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/log_downloads.sh

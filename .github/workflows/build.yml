@@ -67,6 +67,14 @@ jobs:
           path: tft-scryer-v*.apk
 
 
+      # publishing replaces tft-scryer.apk and resets its count, so save the counts first
+      - name: Log download counts
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/log_downloads.sh
+
       - name: Publish to Release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
