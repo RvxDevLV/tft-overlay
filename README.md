@@ -4,7 +4,7 @@
 
 ### ✦ Champion pool & reroll-odds overlay for TFT Mobile ✦
 
-*Track the pool, your odds, gold and opponents — without leaving the game.*
+*Track the pool, your odds, gold and opponents - without leaving the game.*
 
 <br>
 
