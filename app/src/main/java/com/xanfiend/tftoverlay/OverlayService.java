@@ -63,7 +63,7 @@ public class OverlayService extends Service {
     private View imageScanView = null;
     private Bitmap imageScanBmp = null;
     private int devTapCount = 0; // taps on the version label toward unlocking dev tools
-    private static final String RELEASES_URL = "https://github.com/Xanfiend/tft-overlay/releases/latest";
+    private static final String RELEASES_URL = "https://github.com/RvxDevLV/tft-overlay/releases/latest";
 
     // Shop odds live in SetData so set updates stay one-file
     private static final int[][] ODDS = SetData.ODDS;

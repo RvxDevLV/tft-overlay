@@ -36,9 +36,9 @@ import java.util.regex.Pattern;
 public final class Updater {
 
     private static final String API_LATEST =
-            "https://api.github.com/repos/Xanfiend/tft-overlay/releases/latest";
+            "https://api.github.com/repos/RvxDevLV/tft-overlay/releases/latest";
     private static final String APK_URL =
-            "https://github.com/Xanfiend/tft-overlay/releases/latest/download/tft-scryer.apk";
+            "https://github.com/RvxDevLV/tft-overlay/releases/latest/download/tft-scryer.apk";
     // version embedded in the per-release asset name, e.g. tft-scryer-v1.66.apk
     private static final Pattern VER_IN_ASSET =
             Pattern.compile("tft-scryer-v([0-9]+(?:\\.[0-9]+)+)\\.apk");
@@ -142,7 +142,7 @@ public final class Updater {
                         .setPositiveButton("Open releases", new android.content.DialogInterface.OnClickListener(){
                             public void onClick(android.content.DialogInterface d, int w){
                                 try{ act.startActivity(new Intent(Intent.ACTION_VIEW,
-                                        Uri.parse("https://github.com/Xanfiend/tft-overlay/releases/latest"))); }catch(Exception ignored){}
+                                        Uri.parse("https://github.com/RvxDevLV/tft-overlay/releases/latest"))); }catch(Exception ignored){}
                             }
                         })
                         .setNegativeButton("Close", null)
@@ -187,7 +187,7 @@ public final class Updater {
         }catch(Exception e){
             // last resort: open the releases page in a browser
             try{ act.startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/Xanfiend/tft-overlay/releases/latest"))); }catch(Exception ignored){}
+                    Uri.parse("https://github.com/RvxDevLV/tft-overlay/releases/latest"))); }catch(Exception ignored){}
         }
     }
 

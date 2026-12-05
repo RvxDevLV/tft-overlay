@@ -8,9 +8,9 @@
 
 <br>
 
-[![Download APK](https://img.shields.io/badge/⬇_DOWNLOAD_APK-C1121F?style=for-the-badge&logoColor=white)](https://github.com/Xanfiend/tft-overlay/releases/latest/download/tft-scryer.apk)
+[![Download APK](https://img.shields.io/badge/⬇_DOWNLOAD_APK-C1121F?style=for-the-badge&logoColor=white)](https://github.com/RvxDevLV/tft-overlay/releases/latest/download/tft-scryer.apk)
 
-[![Latest release](https://img.shields.io/github/v/release/Xanfiend/tft-overlay?style=flat-square&label=version&color=8B1A1A)](https://github.com/Xanfiend/tft-overlay/releases)
+[![Latest release](https://img.shields.io/github/v/release/RvxDevLV/tft-overlay?style=flat-square&label=version&color=8B1A1A)](https://github.com/RvxDevLV/tft-overlay/releases)
 [![Set 18](https://img.shields.io/badge/Set_18-Enchanted_Wilds-4E9E5A?style=flat-square)](#-what-it-does)
 [![Android](https://img.shields.io/badge/Android-7%2B-1A1A1A?style=flat-square&logo=android&logoColor=A4C639)](#-install)
 [![Offline](https://img.shields.io/badge/100%25-offline-2E7D32?style=flat-square)](#-is-it-safe)
@@ -81,7 +81,7 @@ Augment tiers, meta builds and item chart for the current set.
 
 ## ✦ Install
 
-1. **[Download the APK](https://github.com/Xanfiend/tft-overlay/releases/latest/download/tft-scryer.apk)** on your Android phone.
+1. **[Download the APK](https://github.com/RvxDevLV/tft-overlay/releases/latest/download/tft-scryer.apk)** on your Android phone.
 2. Open it and allow **install from unknown sources** if asked.
 3. If Play Protect warns about it, tap **Install anyway** (normal for apps outside the Play Store).
 4. Open TFT Scryer → **Start Overlay** → launch TFT. Tap the floating sigil to use it.
@@ -98,7 +98,7 @@ Yes. The full source code is right here. No accounts, no ads, no tracking — ev
 
 `❦ · ⋆ · ❦ · ⋆ · ❦ · ⋆ · ❦`
 
-Version history on the **[Releases](https://github.com/Xanfiend/tft-overlay/releases)** page
+Version history on the **[Releases](https://github.com/RvxDevLV/tft-overlay/releases)** page
 
 Made by **[@ravriks](https://instagram.com/ravriks)**
 

@@ -169,4 +169,62 @@ public class RemoteDataTest {
         o.put("version", 42);
         assertTrue(RemoteData.validate(o));
     }
+
+    // ---- apply(): a bad event block must not cost the valid main set ----
+
+    private static JSONObject eventBlock(int tiers, int sizeLen) throws Exception {
+        JSONObject ev = new JSONObject();
+        ev.put("name", "TestEvent");
+        JSONArray champs = new JSONArray();
+        champs.put(new JSONArray());
+        for (int t = 1; t < tiers; t++) champs.put(new JSONArray().put("Ev" + t));
+        ev.put("champs", champs);
+        if (sizeLen > 0) {
+            JSONArray size = new JSONArray();
+            for (int i = 0; i < sizeLen; i++) size.put(i == 0 ? 0 : 10);
+            ev.put("size", size);
+        }
+        return ev;
+    }
+
+    private static void applyKeepingSetData(JSONObject o, Runnable check) throws Exception {
+        String name = SetData.SET_NAME; int[] size = SetData.SIZE; String[][] champs = SetData.CHAMPS;
+        try {
+            assertTrue(RemoteData.apply(o));
+            check.run();
+        } finally {
+            SetData.SET_NAME = name; SetData.SIZE = size; SetData.CHAMPS = champs;
+            SetData.EVENT_NAME = null; SetData.EVENT_SIZE = null;
+            SetData.EVENT_CHAMPS = null; SetData.EVENT_GODS = null;
+        }
+    }
+
+    @Test public void badEventTierStillAppliesMainSet() throws Exception {
+        JSONObject o = valid();
+        JSONObject ev = eventBlock(8, 8);
+        ev.getJSONArray("champs").put(6, JSONObject.NULL);   // tier 6 is not an array
+        o.put("event", ev);
+        applyKeepingSetData(o, () -> {
+            assertEquals("Set 17", SetData.SET_NAME);
+            assertNull(SetData.EVENT_CHAMPS);
+        });
+    }
+
+    @Test public void eventWithSizeRowShorterThanTiersIsDropped() throws Exception {
+        JSONObject o = valid();
+        o.put("event", eventBlock(8, 0));   // 8 tiers, no size row, main size has 6
+        applyKeepingSetData(o, () -> {
+            assertEquals("Set 17", SetData.SET_NAME);
+            assertNull(SetData.EVENT_CHAMPS);
+        });
+    }
+
+    @Test public void goodEventIsKept() throws Exception {
+        JSONObject o = valid();
+        o.put("event", eventBlock(6, 6).put("size", new JSONArray().put(0).put(30).put(25).put(18).put(10).put(9)));
+        applyKeepingSetData(o, () -> {
+            assertNotNull(SetData.EVENT_CHAMPS);
+            assertEquals("TestEvent", SetData.EVENT_NAME);
+        });
+    }
 }
