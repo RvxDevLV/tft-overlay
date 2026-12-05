@@ -128,6 +128,8 @@ public final class Updater {
                     }
                 }
                 fos.flush(); fos.close(); in.close();
+                // a dropped connection ends the read early; do not hand a cut-off APK to the installer
+                if(total > 0 && sum != total) throw new Exception("download incomplete ("+sum+" of "+total+" bytes)");
                 post(new Runnable(){ public void run(){
                     try{ pd.dismiss(); }catch(Exception ignored){}
                     install(act, out);
