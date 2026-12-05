@@ -72,7 +72,7 @@ public class OverlayService extends Service {
         GOLD=0xFFC9A227, GREEN=0xFF5FA046, DIM=0xFF564044;
     // primary accent (button bg + bright highlight/sigil) — themeable, set from
     // the saved preset in onCreate before anything is drawn. Default = blood.
-    private static int BLOOD=0xFF8B1A1A, BLOODL=0xFFC1121F;
+    static int BLOOD=0xFF8B1A1A, BLOODL=0xFFC1121F;
     // accent presets: {dark button bg, bright highlight}. Index 0 = blood (default).
     static final int[][] THEMES = {
         {0xFF8B1A1A, 0xFFC1121F},  // 0 Blood   (default)
@@ -143,6 +143,7 @@ public class OverlayService extends Service {
     private String lastScanStatus = "";
     private TextView scanStatusTv;
     private static OverlayService _instance;
+    Ui ui;
     private GoldWatch goldWatch;
     private FastScan fastScan;
     private ItemsTab itemsTab;
@@ -343,6 +344,7 @@ private boolean lastTapOk;
     @Override public void onCreate(){
         super.onCreate();
         _instance=this;
+        ui=new Ui(this);
         goldWatch=new GoldWatch(this);
         fastScan=new FastScan(this);
         itemsTab=new ItemsTab(this);
@@ -422,97 +424,6 @@ private boolean lastTapOk;
     private int wtype(){
         return Build.VERSION.SDK_INT>=26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                                          : WindowManager.LayoutParams.TYPE_PHONE;
-    }
-    // subtle vertical gradient (lighter top, darker bottom) on every box, with a
-    // brightened pressed state so buttons visibly react to touch
-    // large-text helper: adds +2sp when the user has enabled large-text mode.
-    // Use at the most-read text: chip names, section headers, major value displays.
-    private float ts(float sp){ return pool!=null && pool.getLargeText() ? sp+2f : sp; }
-
-    Drawable box(int c,int r,int sc,int sw){
-        GradientDrawable normal=grad(c,r,sc,sw);
-        GradientDrawable pressed=grad(shade(c,1.35f),r,sc,sw);
-        StateListDrawable sl=new StateListDrawable();
-        sl.addState(new int[]{android.R.attr.state_pressed}, pressed);
-        sl.addState(new int[]{}, normal);
-        return sl;
-    }
-    private GradientDrawable grad(int c,int r,int sc,int sw){
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{shade(c,1.18f), shade(c,0.85f)});
-        g.setCornerRadius(r);
-        if(sw>0) g.setStroke(sw,sc);
-        return g;
-    }
-    private static int shade(int c, float f){
-        int a=(c>>>24)&0xFF, r=(c>>16)&0xFF, gC=(c>>8)&0xFF, b=c&0xFF;
-        r=Math.min(255,Math.round(r*f)); gC=Math.min(255,Math.round(gC*f)); b=Math.min(255,Math.round(b*f));
-        return (a<<24)|(r<<16)|(gC<<8)|b;
-    }
-    // section header: small diamond glyph + bold colored label + a thin rule that
-    // fades out to the right, so sections read at a glance while scrolling
-    void addSecHdr(LinearLayout root, String text, int color){
-        LinearLayout h=new LinearLayout(this); h.setOrientation(LinearLayout.HORIZONTAL);
-        h.setGravity(Gravity.CENTER_VERTICAL); h.setPadding(2,12,0,7);
-        TextView t=new TextView(this); t.setText("◇ "+text);
-        t.setTextColor(color); t.setTextSize(ts(11)); t.setTypeface(null,android.graphics.Typeface.BOLD);
-        t.setLetterSpacing(0.12f);
-        t.setShadowLayer(9,0,0,color);
-        h.addView(t);
-        View rule=new View(this);
-        GradientDrawable rg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{(color&0x00FFFFFF)|0x77000000, color&0x00FFFFFF});
-        LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(0,2,1f); rl.setMargins(10,3,8,0);
-        rule.setLayoutParams(rl); rule.setBackground(rg);
-        h.addView(rule);
-        // small ornament caps the rule on the right so each section reads as finished
-        TextView orn=new TextView(this); orn.setText("✦");
-        orn.setTextColor((color&0x00FFFFFF)|0x88000000); orn.setTextSize(8);
-        h.addView(orn);
-        root.addView(h);
-    }
-    // small low-emphasis action chip (e.g. the "clear" links under scan results):
-    // a real bordered button with a comfortable tap target instead of bare text
-    private TextView miniChip(String text, View.OnClickListener l){
-        TextView c=new TextView(this); c.setText(text);
-        c.setTextColor(ASH); c.setTextSize(10); c.setGravity(Gravity.CENTER);
-        c.setBackground(box(CARD,5,EDGE,1)); c.setPadding(26,8,26,8);
-        LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2); cl.setMargins(2,2,0,10);
-        c.setLayoutParams(cl);
-        c.setOnClickListener(l); pressFeedback(c);
-        return c;
-    }
-    // brief press-down feedback for panel buttons/tabs, without consuming the click
-    private void pressFeedback(final View v){
-        v.setOnTouchListener(new View.OnTouchListener(){
-            public boolean onTouch(View view, MotionEvent e){
-                int a = e.getAction();
-                if(a==MotionEvent.ACTION_DOWN){
-                    view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).start();
-                } else if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(110)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator()).start();
-                }
-                return false;
-            }
-        });
-    }
-    // Rows of equal-width option buttons used throughout SETUP. The selected
-    // button is highlighted (BLOOD/BLOODL); others are idle (CARD/EDGE).
-    private interface PickSetter { void pick(int v); }
-    private void pickRow(LinearLayout root, String[] labels, int[] vals, int cur, int btmDp, PickSetter cb){
-        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rlp=new LinearLayout.LayoutParams(-1,-2); rlp.setMargins(0,0,0,btmDp); row.setLayoutParams(rlp);
-        for(int i=0;i<labels.length;i++){
-            final int v=vals[i]; boolean sel=(cur==v);
-            TextView btn=new TextView(this); btn.setText(labels[i]);
-            btn.setTextColor(BONE); btn.setTextSize(12); btn.setGravity(Gravity.CENTER); btn.setPadding(0,10,0,10);
-            btn.setBackground(box(sel?BLOOD:CARD,6,sel?BLOODL:EDGE,sel?2:1));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f); lp.setMargins(i>0?4:0,0,0,0); btn.setLayoutParams(lp);
-            btn.setOnClickListener(new View.OnClickListener(){ public void onClick(View vw){ cb.pick(v); }});
-            pressFeedback(btn); row.addView(btn);
-        }
-        root.addView(row);
     }
     // One-shot diagnostics dump for dev mode: build/device/screen/integrity/state/
     // calibration in a copyable block. Pure reads — useful when debugging a scan
@@ -607,7 +518,7 @@ private boolean lastTapOk;
         final float sig = pool.getSigilScalePct()/100f; // 0.8 / 1.0 / 1.25
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL); c.setGravity(Gravity.CENTER);
-        c.setBackground(box(0xF20B0709,40,BLOOD,3)); c.setPadding((int)(28*sig),(int)(18*sig),(int)(28*sig),(int)(18*sig));
+        c.setBackground(ui.box(0xF20B0709,40,BLOOD,3)); c.setPadding((int)(28*sig),(int)(18*sig),(int)(28*sig),(int)(18*sig));
         // all-seeing sigil over the wordmark
         TextView g=new TextView(this); g.setText("\u29BF"); g.setTextColor(BLOODL); g.setTextSize(22*sig); g.setGravity(Gravity.CENTER);
         btnLabel=new TextView(this); btnLabel.setText("SCRY"); btnLabel.setTextColor(GOLD); btnLabel.setTextSize(8*sig);
@@ -883,7 +794,7 @@ private boolean lastTapOk;
             if(closeView!=null) return;
             TextView x=new TextView(this); x.setText("\u2715"); x.setTextColor(BONE); x.setTextSize(26);
             x.setGravity(Gravity.CENTER);
-            x.setBackground(box(0xE6B11A22,60,BLOODL,3));
+            x.setBackground(ui.box(0xE6B11A22,60,BLOODL,3));
             x.setPadding(34,30,34,30);
             closeView=x;
             WindowManager.LayoutParams clp=new WindowManager.LayoutParams(-2,-2,wtype(),
@@ -909,7 +820,7 @@ private boolean lastTapOk;
     private void highlightClose(float rx, float ry){
         if(closeView==null) return;
         boolean over=overClose(rx,ry);
-        closeView.setBackground(box(over?0xFFE0303A:0xE6B11A22, 60, BONE, over?4:3));
+        closeView.setBackground(ui.box(over?0xFFE0303A:0xE6B11A22, 60, BONE, over?4:3));
         closeView.setScaleX(over?1.25f:1f); closeView.setScaleY(over?1.25f:1f);
     }
 
@@ -971,7 +882,7 @@ private boolean lastTapOk;
             ScrollView scroll=new ScrollView(this);
             root=new LinearLayout(this);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackground(box(VOID,18,BLOOD,2));
+            root.setBackground(ui.box(VOID,18,BLOOD,2));
             root.setPadding(22,18,22,18);
             scroll.addView(root);
             panel=scroll;
@@ -1031,7 +942,7 @@ private boolean lastTapOk;
         sigil.setShadowLayer(14,0,0,BLOODL);
         TextView title=new TextView(this);
         title.setText(mode==5?"\u2694 BUILDS":mode==4?"\u2699 SETUP":mode==3?"\u00a7 GOLD":mode==2?"\u229e GUIDE":mode==1?"\u2738 ODDS":"\u2738 POOL");
-        title.setTextColor(BLOODL); title.setTextSize(ts(14)); title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(BLOODL); title.setTextSize(ui.ts(14)); title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setLetterSpacing(0.08f);
         title.setShadowLayer(12,0,0,BLOOD);
         title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
@@ -1052,10 +963,10 @@ private boolean lastTapOk;
                 Toast.makeText(OverlayService.this,(7-devTapCount)+" more to unlock dev tools",Toast.LENGTH_SHORT).show();
         }});
         TextView close=new TextView(this); close.setText("\u2715"); close.setTextColor(BONE); close.setTextSize(18);
-        close.setGravity(Gravity.CENTER); close.setBackground(box(BLOOD,6,BLOODL,2)); close.setPadding(22,14,22,14);
+        close.setGravity(Gravity.CENTER); close.setBackground(ui.box(BLOOD,6,BLOODL,2)); close.setPadding(22,14,22,14);
         close.setShadowLayer(8,0,0,BLOODL);
         close.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ itemA=-1; itemB=-1; closePanel(); } });
-        pressFeedback(close);
+        ui.pressFeedback(close);
         head.addView(sigil); head.addView(title); head.addView(verTv); head.addView(close);
         root.addView(head);
 
@@ -1078,13 +989,13 @@ private boolean lastTapOk;
             LinearLayout tabWrap=new LinearLayout(this); tabWrap.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams twl=new LinearLayout.LayoutParams(0,-2,1f); twl.setMargins(2,0,2,0); tabWrap.setLayoutParams(twl);
             TextView tab=new TextView(this); tab.setText(tabGlyphs[t]+"\n"+tabNames[t]); tab.setGravity(Gravity.CENTER);
-            tab.setTextColor(on?BONE:ASH); tab.setTextSize(ts(9)); tab.setLetterSpacing(0.05f);
+            tab.setTextColor(on?BONE:ASH); tab.setTextSize(ui.ts(9)); tab.setLetterSpacing(0.05f);
             tab.setLineSpacing(2,1f);
             tab.setTypeface(null, on?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-            tab.setBackground(box(on?BLOOD:CARD,6,on?BLOODL:EDGE,on?2:1)); tab.setPadding(0,11,0,11);
+            tab.setBackground(ui.box(on?BLOOD:CARD,6,on?BLOODL:EDGE,on?2:1)); tab.setPadding(0,11,0,11);
             if(on) tab.setShadowLayer(10,0,0,BLOODL);
             tab.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ mode=tm; pool.setLastTab(tm); showPanel(); } });
-            pressFeedback(tab);
+            ui.pressFeedback(tab);
             tabWrap.addView(tab);
             if(pool.getCompactTabs()) tab.setText(tabGlyphs[t]); // glyph only, no label
             // active tab gets a gold underbar that glows from the center and fades at
@@ -1125,7 +1036,7 @@ private boolean lastTapOk;
             final int lv=L[i];
             TextView b=new TextView(this); b.setText(""+lv); b.setTextSize(13); b.setPadding(0,9,0,9); b.setGravity(Gravity.CENTER);
             boolean on=lv==level;
-            b.setBackground(box(on?BLOOD:CARD,5,on?BLOODL:EDGE,on?2:1));
+            b.setBackground(ui.box(on?BLOOD:CARD,5,on?BLOODL:EDGE,on?2:1));
             b.setTextColor(on?BONE:ASH); if(on) b.setTypeface(null, android.graphics.Typeface.BOLD);
             b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ level=lv; pool.setLevel(lv); refreshHud(); showPanel(); } });
             LinearLayout.LayoutParams bl=new LinearLayout.LayoutParams(0,-2,1f); bl.setMargins(2,0,2,0); b.setLayoutParams(bl);
@@ -1194,7 +1105,7 @@ private boolean lastTapOk;
         if(newGameHint){
             LinearLayout ng=new LinearLayout(this); ng.setOrientation(LinearLayout.HORIZONTAL);
             ng.setGravity(Gravity.CENTER_VERTICAL);
-            ng.setBackground(box(0xFF1A1400,8,GOLD,2)); ng.setPadding(12,10,12,10);
+            ng.setBackground(ui.box(0xFF1A1400,8,GOLD,2)); ng.setPadding(12,10,12,10);
             LinearLayout.LayoutParams ngl=new LinearLayout.LayoutParams(-1,-2); ngl.setMargins(0,0,0,8); ng.setLayoutParams(ngl);
             TextView ngTv=new TextView(this);
             ngTv.setText("\u2609 New game? The pool still holds last game's data.");
@@ -1203,8 +1114,8 @@ private boolean lastTapOk;
             ng.addView(ngTv);
             TextView ngYes=new TextView(this); ngYes.setText("RESET");
             ngYes.setTextColor(BONE); ngYes.setTextSize(11); ngYes.setTypeface(null,android.graphics.Typeface.BOLD);
-            ngYes.setBackground(box(BLOOD,6,BLOODL,2)); ngYes.setPadding(18,8,18,8);
-            pressFeedback(ngYes);
+            ngYes.setBackground(ui.box(BLOOD,6,BLOODL,2)); ngYes.setPadding(18,8,18,8);
+            ui.pressFeedback(ngYes);
             ngYes.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 pool.reset(); autoScanResults.clear();
                 econUndoAction=null; econUndoLabel=null;
@@ -1225,7 +1136,7 @@ private boolean lastTapOk;
         // on each mark) and hides itself when there's nothing to undo.
         undoBar=new TextView(this);
         undoBar.setTextColor(ASH); undoBar.setTextSize(11); undoBar.setGravity(Gravity.CENTER);
-        undoBar.setPadding(0,9,0,9); undoBar.setBackground(box(CARD,6,EDGE,1));
+        undoBar.setPadding(0,9,0,9); undoBar.setBackground(ui.box(CARD,6,EDGE,1));
         LinearLayout.LayoutParams ubl=new LinearLayout.LayoutParams(-1,-2); ubl.setMargins(0,0,0,8); undoBar.setLayoutParams(ubl);
         undoBar.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             if(undoAction!=null){ undoAction.run(); undoAction=null; undoLabel=null; buzz(); showPanel(); }
@@ -1249,7 +1160,7 @@ private boolean lastTapOk;
         glance.setPadding(0,4,0,6);
         // tap glance line to jump straight to the GOLD tab
         glance.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ mode=3; showPanel(); }});
-        pressFeedback(glance);
+        ui.pressFeedback(glance);
         root.addView(glance);
         // augment-round banner — appears on 2-1 / 3-2 / 4-2 when stage info is known
         boolean isAugNow=(glStageN==2&&glRoundN==1)||(glStageN==3&&glRoundN==2)||(glStageN==4&&glRoundN==2);
@@ -1259,11 +1170,11 @@ private boolean lastTapOk;
             augBnr.setText("★ Augment offer "+augNum+"/3  ·  tap for tier ratings");
             augBnr.setTextColor(0xFF0A0800); augBnr.setTextSize(11);
             augBnr.setTypeface(null,android.graphics.Typeface.BOLD); augBnr.setGravity(Gravity.CENTER);
-            augBnr.setBackground(box(GOLD,6,0xFFE8C030,2)); augBnr.setPadding(10,8,10,8);
+            augBnr.setBackground(ui.box(GOLD,6,0xFFE8C030,2)); augBnr.setPadding(10,8,10,8);
             LinearLayout.LayoutParams abl=new LinearLayout.LayoutParams(-1,-2); abl.setMargins(0,0,0,6); augBnr.setLayoutParams(abl);
             // tap the augment banner to open GUIDE → AUGMENTS
             augBnr.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ mode=2; guideTab=3; showPanel(); }});
-            pressFeedback(augBnr);
+            ui.pressFeedback(augBnr);
             root.addView(augBnr);
         }
 
@@ -1285,7 +1196,7 @@ private boolean lastTapOk;
             TextView alertTv=new TextView(this);
             alertTv.setText(sb.toString());
             alertTv.setTextColor(BLOODL); alertTv.setTextSize(11); alertTv.setGravity(Gravity.CENTER);
-            alertTv.setBackground(box(0xFF1A0806,6,BLOODL,2)); alertTv.setPadding(10,8,10,8);
+            alertTv.setBackground(ui.box(0xFF1A0806,6,BLOODL,2)); alertTv.setPadding(10,8,10,8);
             LinearLayout.LayoutParams al=new LinearLayout.LayoutParams(-1,-2); al.setMargins(0,0,0,6); alertTv.setLayoutParams(al);
             root.addView(alertTv);
         }
@@ -1305,7 +1216,7 @@ private boolean lastTapOk;
             }
             TextView nearTv=new TextView(this); nearTv.setText(nsb.toString());
             nearTv.setTextColor(GOLD); nearTv.setTextSize(11); nearTv.setGravity(Gravity.CENTER);
-            nearTv.setBackground(box(0xFF1A1400,6,GOLD,2)); nearTv.setPadding(10,8,10,8);
+            nearTv.setBackground(ui.box(0xFF1A1400,6,GOLD,2)); nearTv.setPadding(10,8,10,8);
             LinearLayout.LayoutParams ntl=new LinearLayout.LayoutParams(-1,-2); ntl.setMargins(0,0,0,6); nearTv.setLayoutParams(ntl);
             root.addView(nearTv);
         }
@@ -1325,7 +1236,7 @@ private boolean lastTapOk;
             }
             TextView near3Tv=new TextView(this); near3Tv.setText(n3b.toString());
             near3Tv.setTextColor(ASH); near3Tv.setTextSize(11); near3Tv.setGravity(Gravity.CENTER);
-            near3Tv.setBackground(box(CARD,6,EDGE,2)); near3Tv.setPadding(10,8,10,8);
+            near3Tv.setBackground(ui.box(CARD,6,EDGE,2)); near3Tv.setPadding(10,8,10,8);
             LinearLayout.LayoutParams n3l=new LinearLayout.LayoutParams(-1,-2); n3l.setMargins(0,0,0,6); near3Tv.setLayoutParams(n3l);
             root.addView(near3Tv);
         }
@@ -1337,7 +1248,7 @@ private boolean lastTapOk;
             TextView bailTv=new TextView(this);
             bailTv.setText("BAIL?  ·  "+pinnedName+": only "+remLeft+" left in pool  ·  not 2-starred yet");
             bailTv.setTextColor(GOLD); bailTv.setTextSize(11); bailTv.setGravity(Gravity.CENTER);
-            bailTv.setBackground(box(0xFF1A1400,6,GOLD,2)); bailTv.setPadding(10,8,10,8);
+            bailTv.setBackground(ui.box(0xFF1A1400,6,GOLD,2)); bailTv.setPadding(10,8,10,8);
             LinearLayout.LayoutParams bl=new LinearLayout.LayoutParams(-1,-2); bl.setMargins(0,0,0,6); bailTv.setLayoutParams(bl);
             root.addView(bailTv);
         }
@@ -1356,7 +1267,7 @@ private boolean lastTapOk;
                     rollTv.setText("★ "+pinnedName+": ~"+ppct+"% to hit with "+pgold+"g at Lv "+plv);
                     rollTv.setTextColor(ppct>=70?GREEN:ppct>=40?GOLD:ASH);
                     rollTv.setTextSize(11); rollTv.setGravity(Gravity.CENTER);
-                    rollTv.setBackground(box(CARD,6,ppct>=70?GREEN:ppct>=40?GOLD:EDGE,ppct>=70?2:1));
+                    rollTv.setBackground(ui.box(CARD,6,ppct>=70?GREEN:ppct>=40?GOLD:EDGE,ppct>=70?2:1));
                     rollTv.setPadding(10,8,10,8);
                     LinearLayout.LayoutParams rtl=new LinearLayout.LayoutParams(-1,-2); rtl.setMargins(0,0,0,6); rollTv.setLayoutParams(rtl);
                     root.addView(rollTv);
@@ -1381,11 +1292,11 @@ private boolean lastTapOk;
             TextView tSortBtn=new TextView(this);
             tSortBtn.setText(trackingByScarcity?"↕ scarce":"↕ contest");
             tSortBtn.setTextColor(trackingByScarcity?GOLD:DIM); tSortBtn.setTextSize(10);
-            tSortBtn.setPadding(8,4,8,4); tSortBtn.setBackground(box(CARD,4,trackingByScarcity?GOLD:EDGE,1));
+            tSortBtn.setPadding(8,4,8,4); tSortBtn.setBackground(ui.box(CARD,4,trackingByScarcity?GOLD:EDGE,1));
             tSortBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ trackingByScarcity=!trackingByScarcity; showPanel(); }});
             TextView tCopyBtn=new TextView(this); tCopyBtn.setText("⎘");
             tCopyBtn.setTextColor(DIM); tCopyBtn.setTextSize(12);
-            tCopyBtn.setPadding(8,4,8,4); tCopyBtn.setBackground(box(CARD,4,EDGE,1));
+            tCopyBtn.setPadding(8,4,8,4); tCopyBtn.setBackground(ui.box(CARD,4,EDGE,1));
             LinearLayout.LayoutParams tcbl=new LinearLayout.LayoutParams(-2,-2); tcbl.setMargins(4,0,0,0); tCopyBtn.setLayoutParams(tcbl);
             final java.util.List<String> tCopySnap=new java.util.ArrayList<>(tracked);
             tCopyBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -1453,7 +1364,7 @@ private boolean lastTapOk;
         // reads gold, level and every unit; the chips further down exist only to
         // amend the rare miss.
         boolean accAvail=Build.VERSION.SDK_INT>=31&&TFTAccessibilityService.instance!=null;
-        addSecHdr(root, "\u26e7 THE RITE", GOLD);
+        ui.addSecHdr(root, "\u26e7 THE RITE", GOLD);
         if(!pool.getStageRound().isEmpty()){
             TextView stTv=new TextView(this);
             stTv.setText("last scryed at stage "+pool.getStageRound());
@@ -1467,7 +1378,7 @@ private boolean lastTapOk;
             String label="\u29bf Scrying your board: "+prog+" \u00b7 tap STOP to end";
             TextView asActive=new TextView(this); asActive.setText(label);
             asActive.setTextColor(GOLD); asActive.setTextSize(12); asActive.setGravity(Gravity.CENTER);
-            asActive.setBackground(box(BLOOD,6,BLOODL,2)); asActive.setPadding(0,12,0,12);
+            asActive.setBackground(ui.box(BLOOD,6,BLOODL,2)); asActive.setPadding(0,12,0,12);
             LinearLayout.LayoutParams asal=new LinearLayout.LayoutParams(-1,-2); asal.setMargins(0,0,0,4); asActive.setLayoutParams(asal);
             root.addView(asActive);
         } else {
@@ -1487,7 +1398,7 @@ private boolean lastTapOk;
                 TextView huntActive=new TextView(this);
                 huntActive.setText("\u2726 The hunt is on \u2014 marked champs are bought on sight \u00b7 tap the STOP button to end (the sigil just opens this panel)");
                 huntActive.setTextColor(GOLD); huntActive.setTextSize(12); huntActive.setGravity(Gravity.CENTER);
-                huntActive.setBackground(box(BLOOD,6,GOLD,2)); huntActive.setPadding(0,12,0,12);
+                huntActive.setBackground(ui.box(BLOOD,6,GOLD,2)); huntActive.setPadding(0,12,0,12);
                 LinearLayout.LayoutParams hal=new LinearLayout.LayoutParams(-1,-2); hal.setMargins(0,0,0,4); huntActive.setLayoutParams(hal);
                 root.addView(huntActive);
             } else {
@@ -1507,7 +1418,7 @@ private boolean lastTapOk;
                 // hunt has nothing to buy. (Unmarking one at a time is a long-press on
                 // the name, which is easy to miss — this is the obvious off switch.)
                 if(!huntList.isEmpty()){
-                    root.addView(miniChip("✕ clear auto-buy marks ("+huntList.size()+")",
+                    root.addView(ui.miniChip("✕ clear auto-buy marks ("+huntList.size()+")",
                         new View.OnClickListener(){ public void onClick(View v){
                             pool.clearHunt(); buzz();
                             Toast.makeText(OverlayService.this,"Auto-buy off — all marks cleared",Toast.LENGTH_SHORT).show();
@@ -1535,7 +1446,7 @@ private boolean lastTapOk;
 
         // auto scan results
         if(!autoScanResults.isEmpty()){
-        addSecHdr(root, "REVEALED · YOUR BOARD  ("+autoScanResults.size()+")", GOLD);
+        ui.addSecHdr(root, "REVEALED · YOUR BOARD  ("+autoScanResults.size()+")", GOLD);
             if(autoScanGold>=0||autoScanLevel>=0){
                 StringBuilder glSb2=new StringBuilder();
                 if(autoScanLevel>=0) glSb2.append("Lv ").append(autoScanLevel);
@@ -1559,25 +1470,25 @@ private boolean lastTapOk;
                 visHint.setTextColor(DIM); visHint.setTextSize(9); visHint.setPadding(2,0,2,4);
                 root.addView(visHint);
             }
-            root.addView(miniChip("⎘ copy board", new View.OnClickListener(){ public void onClick(View v){
+            root.addView(ui.miniChip("⎘ copy board", new View.OnClickListener(){ public void onClick(View v){
                 StringBuilder cb=new StringBuilder();
                 for(String s:autoScanResults){ if(cb.length()>0) cb.append(" · "); cb.append(s); }
                 android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("tft-board",cb.toString()));
                 Toast.makeText(OverlayService.this,"Board copied",Toast.LENGTH_SHORT).show();
             }}));
-            root.addView(miniChip("✕ clear results", new View.OnClickListener(){ public void onClick(View v){ autoScanResults.clear(); showPanel(); }}));
+            root.addView(ui.miniChip("✕ clear results", new View.OnClickListener(){ public void onClick(View v){ autoScanResults.clear(); showPanel(); }}));
         }
 
         // \u2720 GRIMOIRE \u2014 the manual chips. The rite records everything by itself;
         // these remain only to amend the rare miss (a unit the scry could not
         // read, or freeing copies when a player dies).
-        addSecHdr(root, "\u2720 GRIMOIRE \u00B7 CORRECTIONS", GOLD);
+        ui.addSecHdr(root, "\u2720 GRIMOIRE \u00B7 CORRECTIONS", GOLD);
         // full how-to card only while the grimoire is untouched (first game);
         // afterwards a single hint line keeps the tab lean
         if(pool.isEmpty()){
             LinearLayout howCard=new LinearLayout(this); howCard.setOrientation(LinearLayout.VERTICAL);
-            howCard.setBackground(box(CARD,8,EDGE,1)); howCard.setPadding(14,11,14,11);
+            howCard.setBackground(ui.box(CARD,8,EDGE,1)); howCard.setPadding(14,11,14,11);
             LinearLayout.LayoutParams hcl=new LinearLayout.LayoutParams(-1,-2); hcl.setMargins(0,4,0,8); howCard.setLayoutParams(hcl);
             String[] howItems={"The rite records all \u2014 touch these only to amend it","Tap a name = +1 copy seen","Tap the count badge = \u22121 copy","Tap the \u25C9 badge = +1 player contesting","Hold a name = mark \u2726 prey for THE HUNT (auto-buy)"};
             for(String h:howItems){
@@ -1595,7 +1506,7 @@ private boolean lastTapOk;
         // RECENT: the champs you've tapped this game, for instant re-tapping
         java.util.List<String> rec = pool.recentList();
         if(!rec.isEmpty()){
-        addSecHdr(root, "RECENT", GOLD);
+        ui.addSecHdr(root, "RECENT", GOLD);
 
             LinearLayout rrow=null;
             for(int j=0;j<rec.size();j++){
@@ -1613,11 +1524,11 @@ private boolean lastTapOk;
             root.addView(rdiv);
         }
 
-        pickRow(root,
+        ui.pickRow(root,
             new String[]{"ALL","1◈","2◈","3◈","4◈","5◈"},
             new int[]{0,1,2,3,4,5},
             poolFilter, 10,
-            new PickSetter(){ public void pick(int v){ poolFilter=v; showPanel(); }});
+            new Ui.PickSetter(){ public void pick(int v){ poolFilter=v; showPanel(); }});
 
         // TRAIT browser: chips for every trait the overlay has LEARNED from unit
         // popups (Pool.learnTraits) — tap one to show only that trait's champions.
@@ -1644,11 +1555,11 @@ private boolean lastTapOk;
                 boolean sel = tr==null ? poolTraitFilter==null : tr.equals(poolTraitFilter);
                 TextView ch=new TextView(this);
                 ch.setText(tr==null?"ALL":tr);
-                ch.setTextSize(ts(10));
+                ch.setTextSize(ui.ts(10));
                 ch.setTextColor(sel?BONE:ASH);
                 ch.setTypeface(null, sel?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
                 ch.setPadding(26,10,26,10);
-                ch.setBackground(box(sel?BLOOD:CARD,14,sel?BLOODL:EDGE,sel?2:1));
+                ch.setBackground(ui.box(sel?BLOOD:CARD,14,sel?BLOODL:EDGE,sel?2:1));
                 LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(-2,-2);
                 chl.setMargins(0,0,10,0); ch.setLayoutParams(chl);
                 ch.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -1660,7 +1571,7 @@ private boolean lastTapOk;
         } else {
             TextView hint=new TextView(this);
             hint.setText("☆ scry champions to unlock trait filters here");
-            hint.setTextColor(DIM); hint.setTextSize(ts(9)); hint.setPadding(4,6,0,4);
+            hint.setTextColor(DIM); hint.setTextSize(ui.ts(9)); hint.setPadding(4,6,0,4);
             root.addView(hint);
         }
 
@@ -1673,7 +1584,7 @@ private boolean lastTapOk;
                     :gmPool==2?"⚔ DOUBLE UP — pool shared by all 8 players; your partner's copies drain it too"
                     :gmPool==3?"⚔ TOCKER'S TRIALS — PvE: no enemy players contest this pool"
                     :"⚔ EVENT — this mode's own champion pool ("+SetData.SET_NAME+")");
-            gmTv.setTextColor(GOLD); gmTv.setTextSize(ts(9)); gmTv.setPadding(4,4,0,6);
+            gmTv.setTextColor(GOLD); gmTv.setTextSize(ui.ts(9)); gmTv.setPadding(4,4,0,6);
             root.addView(gmTv);
         }
 
@@ -1687,7 +1598,7 @@ private boolean lastTapOk;
         }
         if(tierList.isEmpty()) continue;
         int tierLeft=0; for(String n:tierList) tierLeft+=pool.remaining(n);
-        addSecHdr(root, cost+"-COST  ·  "+tierLeft+" left", COSTC[cost]);
+        ui.addSecHdr(root, cost+"-COST  ·  "+tierLeft+" left", COSTC[cost]);
 
             LinearLayout row=null;
             for(int j=0;j<tierList.size();j++){
@@ -1703,17 +1614,17 @@ private boolean lastTapOk;
         // reset pool: clears seen/opp tracking only — keeps gold, HP, streak, stage
         final TextView rp=new TextView(this); rp.setText("RESET POOL");
         rp.setTextColor(DIM); rp.setTextSize(12); rp.setGravity(Gravity.CENTER); rp.setPadding(0,10,0,10);
-        rp.setBackground(box(CARD,6,EDGE,1));
+        rp.setBackground(ui.box(CARD,6,EDGE,1));
         LinearLayout.LayoutParams rpl=new LinearLayout.LayoutParams(-1,-2); rpl.setMargins(0,18,0,4); rp.setLayoutParams(rpl);
         rp.setOnClickListener(new View.OnClickListener(){
             boolean armed=false;
             public void onClick(View v){
                 if(armed){ pool.resetPool(); buzz(); showPanel(); return; }
                 armed=true; rp.setText("CONFIRM RESET POOL  (tap again)");
-                rp.setTextColor(BLOODL); rp.setBackground(box(0xFF1A0806,6,BLOODL,2));
+                rp.setTextColor(BLOODL); rp.setBackground(ui.box(0xFF1A0806,6,BLOODL,2));
                 rp.postDelayed(new Runnable(){ public void run(){
                     armed=false; rp.setText("RESET POOL");
-                    rp.setTextColor(DIM); rp.setBackground(box(CARD,6,EDGE,1));
+                    rp.setTextColor(DIM); rp.setBackground(ui.box(CARD,6,EDGE,1));
                 }}, 3000);
             }
         });
@@ -1721,7 +1632,7 @@ private boolean lastTapOk;
 
         // big done button
         Button done=new Button(this); done.setText("DONE"); done.setAllCaps(false);
-        done.setBackground(box(BLOOD,6,BLOODL,2)); done.setTextColor(BONE); done.setTextSize(15); done.setTypeface(null, android.graphics.Typeface.BOLD);
+        done.setBackground(ui.box(BLOOD,6,BLOODL,2)); done.setTextColor(BONE); done.setTextSize(15); done.setTypeface(null, android.graphics.Typeface.BOLD);
         done.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ itemA=-1; itemB=-1; closePanel(); } });
         LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(-1,-2); dl.setMargins(0,14,0,0); done.setLayoutParams(dl);
         root.addView(done);
@@ -1745,7 +1656,7 @@ private boolean lastTapOk;
     }
 
     private void buildBuilds(LinearLayout root){
-        addSecHdr(root, "⚔ META BUILDS", GOLD);
+        ui.addSecHdr(root, "⚔ META BUILDS", GOLD);
 
         TextView intro=new TextView(this);
         intro.setText("Tap a champion for the items that carry on them this patch.  ✦ = meta itemizer · letter = unit tier (S best).");
@@ -1765,7 +1676,7 @@ private boolean lastTapOk;
             final int cost=Pool.costOf(buildSel);
             ChampItemData.Build b=ChampItemData.get(buildSel);
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(box(CARD,10, b!=null?GOLD:EDGE, 2)); card.setPadding(14,12,14,12);
+            card.setBackground(ui.box(CARD,10, b!=null?GOLD:EDGE, 2)); card.setPadding(14,12,14,12);
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2); cl.setMargins(0,2,0,10); card.setLayoutParams(cl);
 
             LinearLayout hdr=new LinearLayout(this); hdr.setOrientation(LinearLayout.HORIZONTAL); hdr.setGravity(Gravity.CENTER_VERTICAL);
@@ -1781,7 +1692,7 @@ private boolean lastTapOk;
                 TextView tb=new TextView(this); tb.setText(selTier);
                 tb.setTextColor(0xFF000000); tb.setTextSize(12); tb.setTypeface(null,android.graphics.Typeface.BOLD);
                 tb.setGravity(Gravity.CENTER);
-                tb.setBackground(box(tierColor(selTier),5,tierColor(selTier),0)); tb.setPadding(13,4,13,4);
+                tb.setBackground(ui.box(tierColor(selTier),5,tierColor(selTier),0)); tb.setPadding(13,4,13,4);
                 LinearLayout.LayoutParams tbl=new LinearLayout.LayoutParams(-2,-2); tbl.setMargins(10,0,0,0); tb.setLayoutParams(tbl);
                 hdr.addView(tb);
             }
@@ -1795,7 +1706,7 @@ private boolean lastTapOk;
                 for(int i=0;i<b.items.length;i++){
                     boolean bis=(i==0);
                     LinearLayout irow=new LinearLayout(this); irow.setOrientation(LinearLayout.HORIZONTAL); irow.setGravity(Gravity.CENTER_VERTICAL);
-                    irow.setBackground(box(bis?0xFF1A1400:VOID,6,bis?GOLD:EDGE,bis?2:1)); irow.setPadding(11,10,11,10);
+                    irow.setBackground(ui.box(bis?0xFF1A1400:VOID,6,bis?GOLD:EDGE,bis?2:1)); irow.setPadding(11,10,11,10);
                     LinearLayout.LayoutParams irl=new LinearLayout.LayoutParams(-1,-2); irl.setMargins(0,0,0,4); irow.setLayoutParams(irl);
                     TextView it=new TextView(this); it.setText("◆  "+b.items[i]);
                     it.setTextColor(bis?GOLD:BONE); it.setTextSize(13);
@@ -1805,7 +1716,7 @@ private boolean lastTapOk;
                     if(bis){
                         TextView tag=new TextView(this); tag.setText("BIS");
                         tag.setTextColor(0xFF000000); tag.setTextSize(9); tag.setTypeface(null,android.graphics.Typeface.BOLD);
-                        tag.setBackground(box(GOLD,4,GOLD,0)); tag.setPadding(8,3,8,3); irow.addView(tag);
+                        tag.setBackground(ui.box(GOLD,4,GOLD,0)); tag.setPadding(8,3,8,3); irow.addView(tag);
                     }
                     card.addView(irow);
                 }
@@ -1835,7 +1746,7 @@ private boolean lastTapOk;
         for(int cost=1;cost<SetData.CHAMPS.length;cost++){
             if(SetData.CHAMPS[cost].length==0) continue;
             int metaCt=0; for(String n:SetData.CHAMPS[cost]) if(ChampItemData.has(n)) metaCt++;
-            addSecHdr(root, cost+"-COST"+(metaCt>0?"  ("+metaCt+" meta)":""), COSTC[cost]);
+            ui.addSecHdr(root, cost+"-COST"+(metaCt>0?"  ("+metaCt+" meta)":""), COSTC[cost]);
             LinearLayout row=null; String[] arr=SetData.CHAMPS[cost];
             for(int j=0;j<arr.length;j++){
                 if(j%3==0){ row=new LinearLayout(this); root.addView(row); }
@@ -1857,17 +1768,17 @@ private boolean lastTapOk;
                 chip.setTextColor(sel?0xFF000000:(meta?BONE:ASH));
                 chip.setTextSize(13); chip.setGravity(Gravity.CENTER); chip.setPadding(8,16,8,16);
                 chip.setTypeface(null, (sel||meta)?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-                chip.setBackground(box(sel?GOLD:CARD,6, sel?0xFFFFFFFF:(meta?GOLD:EDGE), (sel||meta)?2:1));
+                chip.setBackground(ui.box(sel?GOLD:CARD,6, sel?0xFFFFFFFF:(meta?GOLD:EDGE), (sel||meta)?2:1));
                 LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(3,3,3,3); chip.setLayoutParams(chl);
                 chip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ buildSel=name; buzz(); showPanel(); } });
-                pressFeedback(chip);
+                ui.pressFeedback(chip);
                 row.addView(chip);
             }
             if(row!=null){ int fillN=(3-(arr.length%3))%3; for(int k=0;k<fillN;k++){ View sp=new View(this); sp.setLayoutParams(new LinearLayout.LayoutParams(0,1,1f)); row.addView(sp);} }
         }
 
         Button done=new Button(this); done.setText("DONE"); done.setAllCaps(false);
-        done.setBackground(box(BLOOD,6,BLOODL,2)); done.setTextColor(BONE); done.setTextSize(15); done.setTypeface(null, android.graphics.Typeface.BOLD);
+        done.setBackground(ui.box(BLOOD,6,BLOODL,2)); done.setTextColor(BONE); done.setTextSize(15); done.setTypeface(null, android.graphics.Typeface.BOLD);
         done.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ itemA=-1; itemB=-1; closePanel(); } });
         LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(-1,-2); dl.setMargins(0,14,0,0); done.setLayoutParams(dl);
         root.addView(done);
@@ -1878,7 +1789,7 @@ private boolean lastTapOk;
     private LinearLayout ritualBtn(String title, String subtitle, int bg, int border, boolean enabled){
         LinearLayout btn=new LinearLayout(this); btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER); btn.setPadding(8,16,8,14);
-        btn.setBackground(box(bg,8,border,enabled?2:1));
+        btn.setBackground(ui.box(bg,8,border,enabled?2:1));
         TextView t=new TextView(this); t.setText(title);
         t.setTextColor(enabled?BONE:ASH); t.setTextSize(13); t.setGravity(Gravity.CENTER);
         t.setTypeface(null, enabled?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
@@ -1887,7 +1798,7 @@ private boolean lastTapOk;
         s.setTextColor(enabled?ASH:DIM); s.setTextSize(9); s.setGravity(Gravity.CENTER);
         s.setPadding(0,3,0,0);
         btn.addView(s);
-        pressFeedback(btn);
+        ui.pressFeedback(btn);
         return btn;
     }
 
@@ -1977,11 +1888,11 @@ private boolean lastTapOk;
         int seen=pool.seenCount(name);
         if(seen>0){
             // active: cost-colored, name on left, tappable count box on right
-            chip.setBackground(box(COSTC[cost],6,0xFFFFFFFF,2));
+            chip.setBackground(ui.box(COSTC[cost],6,0xFFFFFFFF,2));
             nameTv.setText((pool.isHunted(name)?"✦ ":"")+name);
             nameTv.setTextColor(0xFF000000);
             nameTv.setTypeface(null, android.graphics.Typeface.BOLD);
-            nameTv.setTextSize(ts(15));
+            nameTv.setTextSize(ui.ts(15));
             nameTv.setGravity(Gravity.CENTER);
             nameTv.setPadding(10,22,4,22);
             LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(0,-2,1f); nameTv.setLayoutParams(nlp);
@@ -1990,15 +1901,15 @@ private boolean lastTapOk;
             countTv.setText(seen+" \u2212");
             countTv.setTextColor(0xFF000000);
             countTv.setTypeface(null, android.graphics.Typeface.BOLD);
-            countTv.setTextSize(ts(15));
+            countTv.setTextSize(ui.ts(15));
             countTv.setGravity(Gravity.CENTER);
             countTv.setPadding(8,22,10,22);
-            countTv.setBackground(box(0x33000000,0,0,0)); // subtle darken to show it's a separate tap zone
+            countTv.setBackground(ui.box(0x33000000,0,0,0)); // subtle darken to show it's a separate tap zone
             countTv.setVisibility(View.VISIBLE);
             LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-2,-2); countTv.setLayoutParams(clp);
         } else {
             // inactive: just the name, full width, tap to +1
-            chip.setBackground(box(CARD,6,pool.isHunted(name)?GOLD:EDGE,1));
+            chip.setBackground(ui.box(CARD,6,pool.isHunted(name)?GOLD:EDGE,1));
             nameTv.setText((pool.isHunted(name)?"✦ ":"")+name);
             nameTv.setTextColor(BONE);
             nameTv.setTypeface(null, android.graphics.Typeface.NORMAL);
@@ -2020,12 +1931,12 @@ private boolean lastTapOk;
             badge.setText(n+"p");
             // color ramps with pressure: 1-2 gold, 3+ blood
             int c = n>=3 ? BLOOD : GOLD;
-            badge.setBackground(box(c,6,n>=3?BLOODL:GOLD,2));
+            badge.setBackground(ui.box(c,6,n>=3?BLOODL:GOLD,2));
             badge.setTextColor(n>=3?BONE:0xFF000000);
             badge.setTypeface(null, android.graphics.Typeface.BOLD);
         } else {
             badge.setText("\u25C9");
-            badge.setBackground(box(CARD,6,EDGE,1));
+            badge.setBackground(ui.box(CARD,6,EDGE,1));
             badge.setTextColor(ASH);
             badge.setTypeface(null, android.graphics.Typeface.NORMAL);
         }
@@ -2095,7 +2006,7 @@ private boolean lastTapOk;
             augBanner.setTextColor(0xFF0A0800); augBanner.setTextSize(12);
             augBanner.setTypeface(null,android.graphics.Typeface.BOLD);
             augBanner.setGravity(android.view.Gravity.CENTER);
-            augBanner.setBackground(box(GOLD,6,0xFFE8C030,2)); augBanner.setPadding(10,10,10,10);
+            augBanner.setBackground(ui.box(GOLD,6,0xFFE8C030,2)); augBanner.setPadding(10,10,10,10);
             LinearLayout.LayoutParams abl=new LinearLayout.LayoutParams(-1,-2); abl.setMargins(0,0,0,10); augBanner.setLayoutParams(abl);
             root.addView(augBanner);
         }
@@ -2108,9 +2019,9 @@ private boolean lastTapOk;
         // ✦ YOUR AUGMENTS — remembered from scans that spotted them on screen
         java.util.List<String> mine=pool.getMyAugments();
         if(!mine.isEmpty()){
-            addSecHdr(root, "YOUR AUGMENTS  ("+mine.size()+")", GOLD);
+            ui.addSecHdr(root, "YOUR AUGMENTS  ("+mine.size()+")", GOLD);
             LinearLayout myCard=new LinearLayout(this); myCard.setOrientation(LinearLayout.VERTICAL);
-            myCard.setBackground(box(CARD,6,GOLD,2)); myCard.setPadding(12,10,12,10);
+            myCard.setBackground(ui.box(CARD,6,GOLD,2)); myCard.setPadding(12,10,12,10);
             LinearLayout.LayoutParams mcl=new LinearLayout.LayoutParams(-1,-2); mcl.setMargins(0,2,0,10); myCard.setLayoutParams(mcl);
             for(String a:mine){
                 String tier=""; String comps="";
@@ -2129,7 +2040,7 @@ private boolean lastTapOk;
         int augVisCount=0; for(AugmentData.AugmentEntry a:AugmentData.AUGMENTS) if(augFilter.isEmpty()||augFilter.equals(a.tier)) augVisCount++;
         // count only — the active filter is already shown by the pickRow below and
         // the per-tier subheaders, so don't repeat the tier name here
-        addSecHdr(root, "AUGMENTS  ("+augVisCount+")", GOLD);
+        ui.addSecHdr(root, "AUGMENTS  ("+augVisCount+")", GOLD);
         // compare row: up to 3 pinned augments shown at the top; tap an aug card below to pin/unpin
         if(!augCompare.isEmpty()){
             LinearLayout cmpRow=new LinearLayout(this); cmpRow.setOrientation(LinearLayout.HORIZONTAL); cmpRow.setPadding(0,0,0,8);
@@ -2139,20 +2050,20 @@ private boolean lastTapOk;
                 if(ct.equals("S"))cClr=GOLD; else if(ct.equals("A"))cClr=GREEN; else if(ct.equals("B"))cClr=ASH;
                 TextView cc=new TextView(this); cc.setText((ct.isEmpty()?"":("["+ct+"]  "))+ca);
                 cc.setTextColor(BONE); cc.setTextSize(11); cc.setGravity(Gravity.CENTER);
-                cc.setBackground(box(CARD,6,cClr,2)); cc.setPadding(10,6,10,6);
+                cc.setBackground(ui.box(CARD,6,cClr,2)); cc.setPadding(10,6,10,6);
                 LinearLayout.LayoutParams ccl=new LinearLayout.LayoutParams(-2,-2); ccl.setMargins(0,0,6,4); cc.setLayoutParams(ccl);
                 cmpRow.addView(cc);
             }
             TextView clrCmp=new TextView(this); clrCmp.setText("✕");
             clrCmp.setTextColor(BLOODL); clrCmp.setTextSize(12); clrCmp.setGravity(Gravity.CENTER);
-            clrCmp.setBackground(box(CARD,6,EDGE,1)); clrCmp.setPadding(10,6,10,6);
+            clrCmp.setBackground(ui.box(CARD,6,EDGE,1)); clrCmp.setPadding(10,6,10,6);
             clrCmp.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ augCompare.clear(); showPanel(); }});
             cmpRow.addView(clrCmp);
             root.addView(cmpRow);
         }
         int augFIdx=augFilter.isEmpty()?0:augFilter.equals("S")?1:augFilter.equals("A")?2:augFilter.equals("B")?3:4;
-        pickRow(root, new String[]{"ALL","S","A","B","C"}, new int[]{0,1,2,3,4}, augFIdx, 8,
-            new PickSetter(){ public void pick(int v){ String[] ts={"","S","A","B","C"}; augFilter=ts[v]; showPanel(); }});
+        ui.pickRow(root, new String[]{"ALL","S","A","B","C"}, new int[]{0,1,2,3,4}, augFIdx, 8,
+            new Ui.PickSetter(){ public void pick(int v){ String[] ts={"","S","A","B","C"}; augFilter=ts[v]; showPanel(); }});
 
         String[] tiers   = {"S",   "A",    "B",  "C"};
         int[]    tierClr = {GOLD, GREEN,   ASH,  DIM};
@@ -2174,7 +2085,7 @@ private boolean lastTapOk;
                 boolean pinned=augCompare.contains(aug.name);
                 boolean taken=takenAugs.contains(aug.name);
                 LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(box(taken?0xFF0D2210:CARD,6,taken?GREEN:pinned?tierClr[t]:EDGE,(taken||pinned)?2:1)); card.setPadding(10,8,10,8);
+                card.setBackground(ui.box(taken?0xFF0D2210:CARD,6,taken?GREEN:pinned?tierClr[t]:EDGE,(taken||pinned)?2:1)); card.setPadding(10,8,10,8);
                 LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2); cl.setMargins(0,0,0,4); card.setLayoutParams(cl);
                 final String augName=aug.name; final int tClr=tierClr[t];
                 card.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -2191,7 +2102,7 @@ private boolean lastTapOk;
                 TextView badge=new TextView(this); badge.setText(tiers[t]);
                 badge.setTextColor(0xFF000000); badge.setTextSize(10);
                 badge.setTypeface(null, android.graphics.Typeface.BOLD); badge.setGravity(android.view.Gravity.CENTER);
-                badge.setBackground(box(tierClr[t],4,0,0)); badge.setPadding(10,4,10,4);
+                badge.setBackground(ui.box(tierClr[t],4,0,0)); badge.setPadding(10,4,10,4);
                 LinearLayout.LayoutParams bl=new LinearLayout.LayoutParams(-2,-2); bl.setMargins(0,0,8,0); badge.setLayoutParams(bl);
                 // name
                 TextView nm=new TextView(this); nm.setText((taken?"✓ ":"")+aug.name);
@@ -2214,10 +2125,10 @@ private boolean lastTapOk;
         root.addView(adiv);
 
         // comp priorities
-        addSecHdr(root, "COMP PRIORITIES", GOLD);
+        ui.addSecHdr(root, "COMP PRIORITIES", GOLD);
         for(String[] c : AugmentData.COMP_PRIORITIES){
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL);
-            row.setBackground(box(CARD,6,EDGE,1)); row.setPadding(12,9,12,9);
+            row.setBackground(ui.box(CARD,6,EDGE,1)); row.setPadding(12,9,12,9);
             LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2); rl.setMargins(0,0,0,5); row.setLayoutParams(rl);
             TextView nm=new TextView(this); nm.setText(c[0]); nm.setTextColor(BONE); nm.setTextSize(13); nm.setTypeface(null, android.graphics.Typeface.BOLD);
             TextView pr=new TextView(this); pr.setText(c[1]); pr.setTextColor(ASH); pr.setTextSize(11); pr.setLineSpacing(3,1f);
@@ -2225,14 +2136,14 @@ private boolean lastTapOk;
         }
 
         // exclusions
-        addSecHdr(root, "KEY EXCLUSIONS", GOLD);
+        ui.addSecHdr(root, "KEY EXCLUSIONS", GOLD);
         for(String ex : AugmentData.EXCLUSIONS){
             TextView e=new TextView(this); e.setText("\u2022  "+ex);
             e.setTextColor(BONE); e.setTextSize(11); e.setLineSpacing(3,1f); e.setPadding(2,0,2,5); root.addView(e);
         }
 
         // mechanics
-        addSecHdr(root, "MECHANICS", GOLD);
+        ui.addSecHdr(root, "MECHANICS", GOLD);
         for(String m : AugmentData.MECHANICS){
             TextView mv=new TextView(this); mv.setText("\u2022  "+m);
             mv.setTextColor(ASH); mv.setTextSize(11); mv.setLineSpacing(3,1f); mv.setPadding(2,0,2,5); root.addView(mv);
@@ -2246,7 +2157,7 @@ private boolean lastTapOk;
     private void buildSummary(LinearLayout root){
         if(pool.isEmpty()){
             LinearLayout emptyCard=new LinearLayout(this); emptyCard.setOrientation(LinearLayout.VERTICAL);
-            emptyCard.setBackground(box(CARD,8,EDGE,1)); emptyCard.setPadding(18,16,18,16);
+            emptyCard.setBackground(ui.box(CARD,8,EDGE,1)); emptyCard.setPadding(18,16,18,16);
             LinearLayout.LayoutParams ecl=new LinearLayout.LayoutParams(-1,-2); ecl.setMargins(0,4,0,0); emptyCard.setLayoutParams(ecl);
             TextView emptyTitle=new TextView(this); emptyTitle.setText("\u29BF  Nothing tracked yet");
             emptyTitle.setTextColor(BONE); emptyTitle.setTextSize(14); emptyTitle.setTypeface(null,android.graphics.Typeface.BOLD);
@@ -2274,13 +2185,13 @@ private boolean lastTapOk;
         pinTip.setTextColor(DIM); pinTip.setTextSize(9); pinTip.setPadding(2,0,2,8); root.addView(pinTip);
 
         // bench-thinning: junk units held shrink the pool and nudge odds up
-        addSecHdr(root, "JUNK ON BENCH (thins the pool)", GOLD);
+        ui.addSecHdr(root, "JUNK ON BENCH (thins the pool)", GOLD);
         LinearLayout thinRow=new LinearLayout(this); thinRow.setOrientation(LinearLayout.HORIZONTAL);
         for(int co=1;co<SetData.CHAMPS.length;co++){
             if(SetData.CHAMPS[co].length==0) continue;
             final int fcost=co; int jv=pool.getJunk(co);
             LinearLayout jb=new LinearLayout(this); jb.setOrientation(LinearLayout.VERTICAL); jb.setGravity(Gravity.CENTER);
-            jb.setBackground(box(CARD,5,jv>0?GOLD:EDGE,jv>0?2:1)); jb.setPadding(0,8,0,8);
+            jb.setBackground(ui.box(CARD,5,jv>0?GOLD:EDGE,jv>0?2:1)); jb.setPadding(0,8,0,8);
             LinearLayout.LayoutParams jl=new LinearLayout.LayoutParams(0,-2,1f); jl.setMargins(3,0,3,0); jb.setLayoutParams(jl);
             TextView ct=new TextView(this); ct.setText(fcost+"c"); ct.setTextColor(COSTC[fcost]); ct.setTextSize(11); ct.setGravity(Gravity.CENTER);
             TextView nt=new TextView(this); nt.setText(""+jv); nt.setTextColor(jv>0?GOLD:ASH); nt.setTextSize(15); nt.setTypeface(null, android.graphics.Typeface.BOLD); nt.setGravity(Gravity.CENTER);
@@ -2309,7 +2220,7 @@ private boolean lastTapOk;
                 }
             }
             if(!traitCounts.isEmpty() || !unlearned.isEmpty()){
-                addSecHdr(root, "SYNERGIES \u00b7 LAST SCRY", GOLD);
+                ui.addSecHdr(root, "SYNERGIES \u00b7 LAST SCRY", GOLD);
                 if(!traitCounts.isEmpty()){
                     StringBuilder syn=new StringBuilder();
                     for(java.util.Map.Entry<String,Integer> e:traitCounts.entrySet()){
@@ -2368,7 +2279,7 @@ private boolean lastTapOk;
 
             LinearLayout card=new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL);
             int bw = (clean && !pinned) ? 1 : 2;
-            card.setBackground(box(CARD,6,accent,bw)); card.setPadding(12,12,10,12);
+            card.setBackground(ui.box(CARD,6,accent,bw)); card.setPadding(12,12,10,12);
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2); cl.setMargins(0,0,0,7); card.setLayoutParams(cl);
             // long-press a card to pin/unpin it as your carry
             card.setOnLongClickListener(new View.OnLongClickListener(){
@@ -2376,7 +2287,7 @@ private boolean lastTapOk;
             });
 
             TextView dot=new TextView(this); dot.setText(""+co); dot.setTextColor(0xFF000000); dot.setTextSize(11); dot.setGravity(Gravity.CENTER);
-            dot.setBackground(box(COSTC[co],4,0,0)); dot.setWidth(44); dot.setHeight(44); card.addView(dot);
+            dot.setBackground(ui.box(COSTC[co],4,0,0)); dot.setWidth(44); dot.setHeight(44); card.addView(dot);
 
             LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(12,0,0,0);
             mid.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
@@ -2424,7 +2335,7 @@ private boolean lastTapOk;
             vbox.addView(pct); vbox.addView(pl); card.addView(vbox);
 
             TextView minus=new TextView(this); minus.setText("\u2212"); minus.setTextColor(BLOODL); minus.setTextSize(20); minus.setGravity(Gravity.CENTER);
-            minus.setBackground(box(0xFF1A0C0E,5,BLOOD,1)); minus.setWidth(50); minus.setHeight(44);
+            minus.setBackground(ui.box(0xFF1A0C0E,5,BLOOD,1)); minus.setWidth(50); minus.setHeight(44);
             minus.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.add(name,-1); buzz(); showPanel(); } });
             card.addView(minus);
             root.addView(card);
@@ -2440,18 +2351,18 @@ private boolean lastTapOk;
         deathTip.setTextColor(GOLD); deathTip.setTextSize(10); deathTip.setPadding(2,6,2,0); root.addView(deathTip);
 
         final Button wipe=new Button(this); wipe.setText("RESET ALL"); wipe.setAllCaps(false);
-        wipe.setBackground(box(0xFF1A0C0E,6,BLOOD,2)); wipe.setTextColor(BLOODL); wipe.setTextSize(13);
+        wipe.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,2)); wipe.setTextColor(BLOODL); wipe.setTextSize(13);
         // two-tap confirm so a stray tap can't wipe the game mid-match: first tap
         // arms the button (label changes, auto-disarms after 3s); second tap wipes.
         final boolean[] armed={false};
         final Runnable disarm=new Runnable(){ public void run(){
             armed[0]=false; wipe.setText("RESET ALL");
-            wipe.setBackground(box(0xFF1A0C0E,6,BLOOD,2)); wipe.setTextColor(BLOODL);
+            wipe.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,2)); wipe.setTextColor(BLOODL);
         }};
         wipe.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             if(armed[0]){ wipe.removeCallbacks(disarm); pool.reset(); undoAction=null; undoLabel=null; econUndoAction=null; econUndoLabel=null; refreshHud(); showPanel(); return; }
             armed[0]=true; wipe.setText("TAP AGAIN TO WIPE");
-            wipe.setBackground(box(BLOOD,6,BLOODL,2)); wipe.setTextColor(BONE); buzz();
+            wipe.setBackground(ui.box(BLOOD,6,BLOODL,2)); wipe.setTextColor(BONE); buzz();
             wipe.postDelayed(disarm, 3000);
         } });
         LinearLayout.LayoutParams wl=new LinearLayout.LayoutParams(-1,-2); wl.setMargins(0,12,0,0); wipe.setLayoutParams(wl);
@@ -2481,8 +2392,8 @@ private boolean lastTapOk;
             gmb.setText(gmode==1
                 ?"⚔ HYPER ROLL — no interest or streak gold and XP is automatic: ignore the interest & leveling advice below, gold is for rolling"
                 :"⚔ TOCKER'S TRIALS — PvE co-op: streak, HP and elimination advice below doesn't apply");
-            gmb.setTextColor(GOLD); gmb.setTextSize(ts(10)); gmb.setPadding(10,8,10,8);
-            gmb.setBackground(box(0xFF1A1400,6,GOLD,1));
+            gmb.setTextColor(GOLD); gmb.setTextSize(ui.ts(10)); gmb.setPadding(10,8,10,8);
+            gmb.setBackground(ui.box(0xFF1A1400,6,GOLD,1));
             LinearLayout.LayoutParams gmbl=new LinearLayout.LayoutParams(-1,-2);
             gmbl.setMargins(0,0,0,8); gmb.setLayoutParams(gmbl);
             root.addView(gmb);
@@ -2506,7 +2417,7 @@ private boolean lastTapOk;
         LinearLayout goldRow=new LinearLayout(this); goldRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView gMinus=makeAdjBtn("−", 0xFF1A0C0E, BLOODL);
         econGoldTv=new TextView(this); econGoldTv.setText(gold+"g");
-        econGoldTv.setTextColor(GOLD); econGoldTv.setTextSize(ts(28)); econGoldTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        econGoldTv.setTextColor(GOLD); econGoldTv.setTextSize(ui.ts(28)); econGoldTv.setTypeface(null, android.graphics.Typeface.BOLD);
         econGoldTv.setGravity(Gravity.CENTER); econGoldTv.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
         TextView gPlus=makeAdjBtn("+", 0xFF1A0C0E, BLOODL);
 
@@ -2560,10 +2471,10 @@ private boolean lastTapOk;
             final int pv=presets[i];
             TextView b=new TextView(this); b.setText(pv+"g");
             b.setTextColor(BONE); b.setTextSize(12); b.setGravity(Gravity.CENTER); b.setPadding(0,9,0,9);
-            b.setBackground(box(CARD,6,EDGE,1));
+            b.setBackground(ui.box(CARD,6,EDGE,1));
             LinearLayout.LayoutParams bl=new LinearLayout.LayoutParams(0,-2,1f); bl.setMargins(i==0?0:4,0,0,0); b.setLayoutParams(bl);
             b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setGold(pv); buzz(); refreshEcon(); }});
-            pressFeedback(b);
+            ui.pressFeedback(b);
             gqRow.addView(b);
         }
         root.addView(gqRow);
@@ -2575,7 +2486,7 @@ private boolean lastTapOk;
 
         // interest info
         LinearLayout iRow=new LinearLayout(this); iRow.setOrientation(LinearLayout.VERTICAL);
-        iRow.setBackground(box(CARD,6,EDGE,1)); iRow.setPadding(12,10,12,10);
+        iRow.setBackground(ui.box(CARD,6,EDGE,1)); iRow.setPadding(12,10,12,10);
         LinearLayout.LayoutParams irl=new LinearLayout.LayoutParams(-1,-2); irl.setMargins(0,10,0,0); iRow.setLayoutParams(irl);
         TextView iLbl=new TextView(this); iLbl.setText("INTEREST");
         iLbl.setTextColor(ASH); iLbl.setTextSize(10); iLbl.setLetterSpacing(0.08f); iRow.addView(iLbl);
@@ -2600,7 +2511,7 @@ private boolean lastTapOk;
             dot.setText(b+"g"); dot.setTextSize(10);
             dot.setTextColor(reached?GOLD:EDGE);
             dot.setTypeface(null, cur?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-            dot.setBackground(box(reached?0xFF1A1400:CARD,4,reached?GOLD:EDGE,reached?2:1));
+            dot.setBackground(ui.box(reached?0xFF1A1400:CARD,4,reached?GOLD:EDGE,reached?2:1));
             dot.setPadding(6,4,6,4);
             LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(0,-2,1f); dl.setMargins(2,0,2,0); dot.setLayoutParams(dl);
             econLadderTvs[i]=dot; ladder.addView(dot);
@@ -2608,7 +2519,7 @@ private boolean lastTapOk;
         iRow.addView(ladder); root.addView(iRow);
 
         // streak row
-        addSecHdr(root, "STREAK", GOLD);
+        ui.addSecHdr(root, "STREAK", GOLD);
 
         LinearLayout streakRow=new LinearLayout(this); streakRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView sL=makeAdjBtn("L", BLOOD, BONE);
@@ -2619,7 +2530,7 @@ private boolean lastTapOk;
         String sText = streak==0?"—":Math.abs(streak)+(streak>0?"W":"L");
         int sColor = streak>0?GREEN:(streak<0?BLOODL:ASH);
         econStreakTv.setText(sText); econStreakTv.setTextColor(sColor);
-        econStreakTv.setTextSize(ts(24)); econStreakTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        econStreakTv.setTextSize(ui.ts(24)); econStreakTv.setTypeface(null, android.graphics.Typeface.BOLD);
         econStreakTv.setGravity(Gravity.CENTER); econStreakTv.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
         // tap the number to flip the streak sign (W↔L) — one-tap fix for a misclick
         econStreakTv.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -2648,12 +2559,12 @@ private boolean lastTapOk;
 
         // expected income card
         LinearLayout incCard=new LinearLayout(this); incCard.setOrientation(LinearLayout.VERTICAL);
-        incCard.setBackground(box(CARD,6,BLOODL,2)); incCard.setPadding(14,12,14,12);
+        incCard.setBackground(ui.box(CARD,6,BLOODL,2)); incCard.setPadding(14,12,14,12);
         LinearLayout.LayoutParams icl=new LinearLayout.LayoutParams(-1,-2); icl.setMargins(0,14,0,0); incCard.setLayoutParams(icl);
         TextView icH=new TextView(this); icH.setText("EXPECTED NEXT ROUND");
         icH.setTextColor(ASH); icH.setTextSize(10); icH.setLetterSpacing(0.08f); incCard.addView(icH);
         econIncomeTv=new TextView(this); econIncomeTv.setText(income+"g");
-        econIncomeTv.setTextColor(GOLD); econIncomeTv.setTextSize(ts(28)); econIncomeTv.setTypeface(null, android.graphics.Typeface.BOLD); incCard.addView(econIncomeTv);
+        econIncomeTv.setTextColor(GOLD); econIncomeTv.setTextSize(ui.ts(28)); econIncomeTv.setTypeface(null, android.graphics.Typeface.BOLD); incCard.addView(econIncomeTv);
         econBreakTv=new TextView(this); econBreakTv.setText("5 base  +  "+intr+"g interest  +  "+sBonus+"g streak"+(streak>0?"  +  1g win":""));
         econBreakTv.setTextColor(ASH); econBreakTv.setTextSize(11); incCard.addView(econBreakTv);
         econProjectedTv=new TextView(this);
@@ -2663,7 +2574,7 @@ private boolean lastTapOk;
         econNextRoundBtn=new TextView(this);
         econNextRoundBtn.setText("→ NEXT ROUND  +"+income+"g");
         econNextRoundBtn.setTextColor(GOLD); econNextRoundBtn.setTextSize(14); econNextRoundBtn.setGravity(Gravity.CENTER);
-        econNextRoundBtn.setBackground(box(CARD,6,GOLD,2)); econNextRoundBtn.setPadding(0,14,0,14);
+        econNextRoundBtn.setBackground(ui.box(CARD,6,GOLD,2)); econNextRoundBtn.setPadding(0,14,0,14);
         LinearLayout.LayoutParams nrl=new LinearLayout.LayoutParams(-1,-2); nrl.setMargins(0,8,0,0); econNextRoundBtn.setLayoutParams(nrl);
         econNextRoundBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             armEconUndo("next round");
@@ -2673,13 +2584,13 @@ private boolean lastTapOk;
         root.addView(econNextRoundBtn);
 
         // ✦ ROUND RESULT — one tap handles income + streak + stage + HP (loss only)
-        addSecHdr(root, "ROUND RESULT", ASH);
+        ui.addSecHdr(root, "ROUND RESULT", ASH);
         LinearLayout resultRow=new LinearLayout(this);
         LinearLayout.LayoutParams rrl=new LinearLayout.LayoutParams(-1,-2); rrl.setMargins(0,4,0,0); resultRow.setLayoutParams(rrl);
         TextView wonBtn=new TextView(this); wonBtn.setText("✓  WON  +"+income+"g");
         wonBtn.setTextColor(0xFF0A1A0A); wonBtn.setTextSize(14); wonBtn.setGravity(Gravity.CENTER);
         wonBtn.setTypeface(null,android.graphics.Typeface.BOLD);
-        wonBtn.setBackground(box(GREEN,8,0xFF3DCC47,2)); wonBtn.setPadding(0,16,0,16);
+        wonBtn.setBackground(ui.box(GREEN,8,0xFF3DCC47,2)); wonBtn.setPadding(0,16,0,16);
         LinearLayout.LayoutParams wl=new LinearLayout.LayoutParams(0,-2,1f); wonBtn.setLayoutParams(wl);
         wonBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             armEconUndo("won");
@@ -2689,12 +2600,12 @@ private boolean lastTapOk;
             pool.setWins(pool.getWins()+1);
             advanceRound(1); buzz(); refreshEcon();
         }});
-        pressFeedback(wonBtn);
+        ui.pressFeedback(wonBtn);
         econWonBtnTv=wonBtn;
         TextView lostBtn=new TextView(this); lostBtn.setText("✗  LOST");
         lostBtn.setTextColor(BLOODL); lostBtn.setTextSize(14); lostBtn.setGravity(Gravity.CENTER);
         lostBtn.setTypeface(null,android.graphics.Typeface.BOLD);
-        lostBtn.setBackground(box(0xFF1A0806,8,BLOODL,2)); lostBtn.setPadding(0,16,0,16);
+        lostBtn.setBackground(ui.box(0xFF1A0806,8,BLOODL,2)); lostBtn.setPadding(0,16,0,16);
         LinearLayout.LayoutParams ll=new LinearLayout.LayoutParams(0,-2,1f); ll.setMargins(8,0,0,0); lostBtn.setLayoutParams(ll);
         lostBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             armEconUndo("lost");
@@ -2706,7 +2617,7 @@ private boolean lastTapOk;
             pool.setLosses(pool.getLosses()+1);
             advanceRound(1); buzz(); refreshEcon();
         }});
-        pressFeedback(lostBtn);
+        ui.pressFeedback(lostBtn);
         resultRow.addView(wonBtn); resultRow.addView(lostBtn);
         root.addView(resultRow);
         TextView resultHint=new TextView(this);
@@ -2725,25 +2636,25 @@ private boolean lastTapOk;
         // ↶ undo chip for a misclicked round button — hidden until one is tapped
         econUndoChip=new TextView(this);
         econUndoChip.setTextColor(ASH); econUndoChip.setTextSize(11); econUndoChip.setGravity(Gravity.CENTER);
-        econUndoChip.setBackground(box(CARD,6,EDGE,1)); econUndoChip.setPadding(0,9,0,9);
+        econUndoChip.setBackground(ui.box(CARD,6,EDGE,1)); econUndoChip.setPadding(0,9,0,9);
         LinearLayout.LayoutParams eul=new LinearLayout.LayoutParams(-1,-2); eul.setMargins(0,6,0,0); econUndoChip.setLayoutParams(eul);
         econUndoChip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             if(econUndoAction==null) return;
             econUndoAction.run(); econUndoAction=null; econUndoLabel=null;
             buzz(); refreshEcon();
         }});
-        pressFeedback(econUndoChip);
+        ui.pressFeedback(econUndoChip);
         root.addView(econUndoChip);
         refreshEconUndo();
 
         // ◇ STAGE / ROUND — upcoming augments and carousels
         int stgNow=pool.getStageNum(), rndNow=pool.getRoundNum();
-        addSecHdr(root, "STAGE", ASH);
+        ui.addSecHdr(root, "STAGE", ASH);
         LinearLayout stgRow=new LinearLayout(this); stgRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams strl=new LinearLayout.LayoutParams(-1,-2); strl.setMargins(0,4,0,0); stgRow.setLayoutParams(strl);
         TextView sPrev=makeAdjBtn("◀",CARD,ASH); sPrev.setLayoutParams(new LinearLayout.LayoutParams(80,-2));
         econStageTv=new TextView(this); econStageTv.setText(stgNow>0?stgNow+"-"+rndNow:"?");
-        econStageTv.setTextColor(BONE); econStageTv.setTextSize(ts(22)); econStageTv.setTypeface(null,android.graphics.Typeface.BOLD);
+        econStageTv.setTextColor(BONE); econStageTv.setTextSize(ui.ts(22)); econStageTv.setTypeface(null,android.graphics.Typeface.BOLD);
         econStageTv.setGravity(Gravity.CENTER); econStageTv.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
         TextView sNext=makeAdjBtn("▶",CARD,ASH); sNext.setLayoutParams(new LinearLayout.LayoutParams(80,-2));
         sPrev.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ advanceRound(-1); buzz(); refreshEcon(); }});
@@ -2764,10 +2675,10 @@ private boolean lastTapOk;
 
         // ◇ HEALTH — HP remaining this game
         int hpNow=pool.getHp();
-        addSecHdr(root, "HEALTH", hpNow>50?GREEN:hpNow>20?GOLD:BLOODL);
+        ui.addSecHdr(root, "HEALTH", hpNow>50?GREEN:hpNow>20?GOLD:BLOODL);
         econHpTv=new TextView(this); econHpTv.setText(hpNow+" HP");
         econHpTv.setTextColor(hpNow>50?GREEN:hpNow>20?GOLD:BLOODL);
-        econHpTv.setTextSize(ts(24)); econHpTv.setTypeface(null,android.graphics.Typeface.BOLD);
+        econHpTv.setTextSize(ui.ts(24)); econHpTv.setTypeface(null,android.graphics.Typeface.BOLD);
         econHpTv.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hptl=new LinearLayout.LayoutParams(-1,-2); hptl.setMargins(0,4,0,0); econHpTv.setLayoutParams(hptl);
         root.addView(econHpTv);
@@ -2778,17 +2689,17 @@ private boolean lastTapOk;
             final int delta=dmgs[i];
             TextView db=new TextView(this); db.setText(dmgLbls[i]);
             db.setTextColor(delta<0?BLOODL:GREEN); db.setTextSize(12); db.setGravity(Gravity.CENTER); db.setPadding(0,9,0,9);
-            db.setBackground(box(CARD,6,delta<0?BLOODL:GREEN,1));
+            db.setBackground(ui.box(CARD,6,delta<0?BLOODL:GREEN,1));
             LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(0,-2,1f); dl.setMargins(i>0?4:0,0,0,0); db.setLayoutParams(dl);
             db.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setHp(pool.getHp()+delta); buzz(); refreshEcon(); }});
-            pressFeedback(db); dmgRow.addView(db);
+            ui.pressFeedback(db); dmgRow.addView(db);
         }
         TextView fullBtn=new TextView(this); fullBtn.setText("FULL");
         fullBtn.setTextColor(GREEN); fullBtn.setTextSize(12); fullBtn.setGravity(Gravity.CENTER); fullBtn.setPadding(0,9,0,9);
-        fullBtn.setBackground(box(CARD,6,GREEN,1));
+        fullBtn.setBackground(ui.box(CARD,6,GREEN,1));
         LinearLayout.LayoutParams fbl=new LinearLayout.LayoutParams(0,-2,1f); fbl.setMargins(4,0,0,0); fullBtn.setLayoutParams(fbl);
         fullBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setHp(100); buzz(); refreshEcon(); }});
-        pressFeedback(fullBtn); dmgRow.addView(fullBtn);
+        ui.pressFeedback(fullBtn); dmgRow.addView(fullBtn);
         root.addView(dmgRow);
         econRoundsLeftTv=new TextView(this);
         econRoundsLeftTv.setTextSize(10); econRoundsLeftTv.setPadding(2,3,2,0);
@@ -2808,24 +2719,24 @@ private boolean lastTapOk;
         LinearLayout.LayoutParams lbpl=new LinearLayout.LayoutParams(-1,-2); lbpl.setMargins(0,6,0,0); econLossBtnTv.setLayoutParams(lbpl);
         if(stgForHp>0 && hpDmg>0){
             econLossBtnTv.setText("LOSS  −"+hpDmg+" HP  (stage "+stgForHp+" base)");
-            econLossBtnTv.setTextColor(BLOODL); econLossBtnTv.setBackground(box(0xFF1A0806,6,BLOODL,2));
+            econLossBtnTv.setTextColor(BLOODL); econLossBtnTv.setBackground(ui.box(0xFF1A0806,6,BLOODL,2));
             econLossBtnTv.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 armEconUndo("hp loss");
                 int st=pool.getStageNum(); int[] sd=SetData.STAGE_BASE_DMG;
                 pool.setHp(pool.getHp()-sd[Math.min(st,sd.length-1)]); buzz(); refreshEcon();
             }});
-            pressFeedback(econLossBtnTv);
+            ui.pressFeedback(econLossBtnTv);
         } else {
             econLossBtnTv.setText("LOSS  (set stage first)");
-            econLossBtnTv.setTextColor(DIM); econLossBtnTv.setBackground(box(CARD,6,EDGE,1));
+            econLossBtnTv.setTextColor(DIM); econLossBtnTv.setBackground(ui.box(CARD,6,EDGE,1));
         }
         root.addView(econLossBtnTv);
 
         // ✦ LEVELING — gold to the next level, from the XP the scry read off the
         // level button (worst case if XP progress is unknown). 4g buys 4 XP.
-        addSecHdr(root, "LEVELING", GOLD);
+        ui.addSecHdr(root, "LEVELING", GOLD);
         LinearLayout lvCard=new LinearLayout(this); lvCard.setOrientation(LinearLayout.VERTICAL);
-        lvCard.setBackground(box(CARD,6,EDGE,1)); lvCard.setPadding(14,12,14,12);
+        lvCard.setBackground(ui.box(CARD,6,EDGE,1)); lvCard.setPadding(14,12,14,12);
         LinearLayout.LayoutParams lvl2=new LinearLayout.LayoutParams(-1,-2); lvl2.setMargins(0,4,0,0); lvCard.setLayoutParams(lvl2);
         int xpCur=pool.getXpCur(), xpNeed=pool.getXpNeed();
         int xpTable=Pool.xpToNext(level);
@@ -2858,9 +2769,9 @@ private boolean lastTapOk;
         // ✦ STAGE FORECAST — last scryed round, what a loss costs, what's coming
         String stage=pool.getStageRound();
         if(!stage.isEmpty()){
-            addSecHdr(root, "STAGE "+stage, GOLD);
+            ui.addSecHdr(root, "STAGE "+stage, GOLD);
             LinearLayout stCard=new LinearLayout(this); stCard.setOrientation(LinearLayout.VERTICAL);
-            stCard.setBackground(box(CARD,6,EDGE,1)); stCard.setPadding(14,12,14,12);
+            stCard.setBackground(ui.box(CARD,6,EDGE,1)); stCard.setPadding(14,12,14,12);
             LinearLayout.LayoutParams stl=new LinearLayout.LayoutParams(-1,-2); stl.setMargins(0,4,0,0); stCard.setLayoutParams(stl);
             int stg=0, rnd=0;
             try{ String[] sr=stage.split("-"); stg=Integer.parseInt(sr[0]); rnd=Integer.parseInt(sr[1]); }catch(Exception e){}
@@ -2886,7 +2797,7 @@ private boolean lastTapOk;
 
         // reset econ button (resets only gold+streak, not pool)
         Button resetEcon=new Button(this); resetEcon.setText("RESET ECON"); resetEcon.setAllCaps(false);
-        resetEcon.setBackground(box(0xFF1A0C0E,6,BLOOD,2)); resetEcon.setTextColor(ASH); resetEcon.setTextSize(12);
+        resetEcon.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,2)); resetEcon.setTextColor(ASH); resetEcon.setTextSize(12);
         resetEcon.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             pool.setGold(0); pool.setStreak(0); refreshEcon();
         }});
@@ -2935,7 +2846,7 @@ private boolean lastTapOk;
             int b=brackets[i]; boolean reached=gold>=b; boolean cur=(gold/10)*10==b||(b==50&&gold>=50);
             econLadderTvs[i].setTextColor(reached?GOLD:EDGE);
             econLadderTvs[i].setTypeface(null,cur?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-            econLadderTvs[i].setBackground(box(reached?0xFF1A1400:CARD,4,reached?GOLD:EDGE,reached?2:1));
+            econLadderTvs[i].setBackground(ui.box(reached?0xFF1A1400:CARD,4,reached?GOLD:EDGE,reached?2:1));
         }
         econStreakTv.setText(streak==0?"—":Math.abs(streak)+(streak>0?"W":"L"));
         econStreakTv.setTextColor(streak>0?GREEN:(streak<0?BLOODL:ASH));
@@ -2978,10 +2889,10 @@ private boolean lastTapOk;
                 int dmgL=stgL>0?sdL[Math.min(stgL,sdL.length-1)]:0;
                 if(stgL>0 && dmgL>0){
                     econLossBtnTv.setText("LOSS  −"+dmgL+" HP  (stage "+stgL+" base)");
-                    econLossBtnTv.setTextColor(BLOODL); econLossBtnTv.setBackground(box(0xFF1A0806,6,BLOODL,2));
+                    econLossBtnTv.setTextColor(BLOODL); econLossBtnTv.setBackground(ui.box(0xFF1A0806,6,BLOODL,2));
                 } else {
                     econLossBtnTv.setText("LOSS  (set stage first)");
-                    econLossBtnTv.setTextColor(DIM); econLossBtnTv.setBackground(box(CARD,6,EDGE,1));
+                    econLossBtnTv.setTextColor(DIM); econLossBtnTv.setBackground(ui.box(CARD,6,EDGE,1));
                 }
             }
         }
@@ -3072,7 +2983,7 @@ private boolean lastTapOk;
     private TextView makeAdjBtn(String label, int bg, int fg){
         TextView tv=new TextView(this); tv.setText(label);
         tv.setTextColor(fg); tv.setTextSize(20); tv.setGravity(Gravity.CENTER);
-        tv.setBackground(box(bg,6,BLOOD,2)); tv.setPadding(0,18,0,18);
+        tv.setBackground(ui.box(bg,6,BLOOD,2)); tv.setPadding(0,18,0,18);
         tv.setLayoutParams(new LinearLayout.LayoutParams(120,-2));
         return tv;
     }
@@ -3088,7 +2999,7 @@ private boolean lastTapOk;
             TextView gt=new TextView(this); gt.setText(gtNames[i]); gt.setGravity(Gravity.CENTER);
             gt.setTextColor(on?BONE:ASH); gt.setTextSize(10); gt.setLetterSpacing(0.05f);
             gt.setTypeface(null,on?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-            gt.setBackground(box(on?BLOOD:CARD,6,on?BLOODL:EDGE,on?2:1)); gt.setPadding(0,12,0,12);
+            gt.setBackground(ui.box(on?BLOOD:CARD,6,on?BLOODL:EDGE,on?2:1)); gt.setPadding(0,12,0,12);
             LinearLayout.LayoutParams gtl=new LinearLayout.LayoutParams(0,-2,1f); gtl.setMargins(2,0,2,0); gt.setLayoutParams(gtl);
             gt.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ guideTab=gi; showPanel(); }});
             gtRow.addView(gt);
@@ -3104,14 +3015,14 @@ private boolean lastTapOk;
     // OPENER sub-tab: evergreen early-game tempo/econ arc + item-slam priority.
     // Static reference (OpenerData) — no scan needed, holds across patches.
     private void buildOpener(LinearLayout root){
-        addSecHdr(root, "EARLY GAME", GOLD);
+        ui.addSecHdr(root, "EARLY GAME", GOLD);
         int curStg=pool.getStageNum();
         int curPhaseIdx=curStg>=1?Math.min(curStg-1,OpenerData.PHASES.length-1):-1;
         for(int pi=0;pi<OpenerData.PHASES.length;pi++){
             String[] ph=OpenerData.PHASES[pi];
             boolean here=(pi==curPhaseIdx);
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(box(here?0xFF1A1400:CARD,8,here?GOLD:EDGE,here?2:1)); card.setPadding(14,10,14,10);
+            card.setBackground(ui.box(here?0xFF1A1400:CARD,8,here?GOLD:EDGE,here?2:1)); card.setPadding(14,10,14,10);
             LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2); clp.setMargins(0,0,0,6); card.setLayoutParams(clp);
             TextView h=new TextView(this); h.setText(ph[0]+(here?"   ◀ now":""));
             h.setTextColor(GOLD); h.setTextSize(12); h.setTypeface(null,android.graphics.Typeface.BOLD); card.addView(h);
@@ -3120,7 +3031,7 @@ private boolean lastTapOk;
             root.addView(card);
         }
 
-        addSecHdr(root, "ITEM SLAM PRIORITY", GOLD);
+        ui.addSecHdr(root, "ITEM SLAM PRIORITY", GOLD);
         // pinned-carry slam hint: surface the carry's actual item plan from the build data
         String slamPin=pool.getPinned();
         if(!slamPin.isEmpty()){
@@ -3129,7 +3040,7 @@ private boolean lastTapOk;
                 TextView slamHint=new TextView(this);
                 slamHint.setText("★ "+slamPin+" wants:  "+android.text.TextUtils.join("  ·  ", sb.items));
                 slamHint.setTextColor(VOID); slamHint.setTextSize(11); slamHint.setTypeface(null,android.graphics.Typeface.BOLD);
-                slamHint.setGravity(Gravity.CENTER); slamHint.setBackground(box(GOLD,6,0xFFE8C030,2)); slamHint.setPadding(10,9,10,9);
+                slamHint.setGravity(Gravity.CENTER); slamHint.setBackground(ui.box(GOLD,6,0xFFE8C030,2)); slamHint.setPadding(10,9,10,9);
                 LinearLayout.LayoutParams shl=new LinearLayout.LayoutParams(-1,-2); shl.setMargins(0,0,0,8); slamHint.setLayoutParams(shl);
                 root.addView(slamHint);
             }
@@ -3147,7 +3058,7 @@ private boolean lastTapOk;
             root.addView(row);
         }
 
-        addSecHdr(root, "PRINCIPLES", GOLD);
+        ui.addSecHdr(root, "PRINCIPLES", GOLD);
         for(String pr:OpenerData.PRINCIPLES){
             TextView tv=new TextView(this); tv.setText("•  "+pr);
             tv.setTextColor(BONE); tv.setTextSize(12); tv.setPadding(2,3,2,3); root.addView(tv);
@@ -3170,7 +3081,7 @@ private boolean lastTapOk;
         CompAdvisor.Rec rec=CompAdvisor.recommend(board);
 
         if(!rec.hasBoard){
-            addSecHdr(root, "COACH", GOLD);
+            ui.addSecHdr(root, "COACH", GOLD);
             TextView t=new TextView(this);
             t.setText("Scan your board first — hold the sigil to Auto Scan (or use Board Scan in the POOL tab). Then come back here for a recommended line and your next move.");
             t.setTextColor(ASH); t.setTextSize(12); t.setPadding(2,2,2,8); root.addView(t);
@@ -3187,17 +3098,17 @@ private boolean lastTapOk;
                 : "⚠ Low HP ("+coachHp+").  Prioritize stabilizing before leveling or rolling for upgrades.  Find a 2-star first.");
             hpWarn.setTextColor(crit?0xFF0A0800:VOID);
             hpWarn.setTextSize(12); hpWarn.setTypeface(null,android.graphics.Typeface.BOLD);
-            hpWarn.setGravity(Gravity.CENTER); hpWarn.setBackground(box(crit?BLOODL:GOLD,8,crit?BLOODL:0xFFE8C030,2));
+            hpWarn.setGravity(Gravity.CENTER); hpWarn.setBackground(ui.box(crit?BLOODL:GOLD,8,crit?BLOODL:0xFFE8C030,2));
             hpWarn.setPadding(12,12,12,12);
             LinearLayout.LayoutParams hwl=new LinearLayout.LayoutParams(-1,-2); hwl.setMargins(0,0,0,10); hpWarn.setLayoutParams(hwl);
             root.addView(hpWarn);
         }
 
         // ---- recommended line ----
-        addSecHdr(root, "RECOMMENDED LINE", GOLD);
+        ui.addSecHdr(root, "RECOMMENDED LINE", GOLD);
         if(!rec.comp.isEmpty()){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(box(CARD,8,GOLD,2)); card.setPadding(14,12,14,12);
+            card.setBackground(ui.box(CARD,8,GOLD,2)); card.setPadding(14,12,14,12);
             LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2); clp.setMargins(0,0,0,8); card.setLayoutParams(clp);
 
             LinearLayout top=new LinearLayout(this); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
@@ -3208,7 +3119,7 @@ private boolean lastTapOk;
             if(!rec.tier.isEmpty()){
                 TextView tb=new TextView(this); tb.setText(rec.tier);
                 tb.setTextColor(VOID); tb.setTextSize(13); tb.setTypeface(null,android.graphics.Typeface.BOLD);
-                tb.setGravity(Gravity.CENTER); tb.setBackground(box(tierColor(rec.tier),5,tierColor(rec.tier),2));
+                tb.setGravity(Gravity.CENTER); tb.setBackground(ui.box(tierColor(rec.tier),5,tierColor(rec.tier),2));
                 tb.setPadding(16,3,16,3); top.addView(tb);
             }
             card.addView(top);
@@ -3265,7 +3176,7 @@ private boolean lastTapOk;
                     int lco=Pool.costOf(lname);
                     TextView lchip=new TextView(this); lchip.setText(lname);
                     lchip.setTextColor(lco>0?COSTC[lco]:BONE); lchip.setTextSize(11); lchip.setGravity(Gravity.CENTER);
-                    lchip.setBackground(box(CARD,6,lco>0?COSTC[lco]:EDGE,1)); lchip.setPadding(10,6,10,6);
+                    lchip.setBackground(ui.box(CARD,6,lco>0?COSTC[lco]:EDGE,1)); lchip.setPadding(10,6,10,6);
                     LinearLayout.LayoutParams lcl=new LinearLayout.LayoutParams(-2,-2); lcl.setMargins(0,0,6,0); lchip.setLayoutParams(lcl);
                     lfRow.addView(lchip);
                 }
@@ -3287,12 +3198,12 @@ private boolean lastTapOk;
             if(bb!=null) boardBuilds.put(bn, bb);
         }
         if(!boardBuilds.isEmpty()){
-            addSecHdr(root, "BOARD ITEMS", GOLD);
+            ui.addSecHdr(root, "BOARD ITEMS", GOLD);
             for(java.util.Map.Entry<String,ChampItemData.Build> be : boardBuilds.entrySet()){
                 String bn=be.getKey(); ChampItemData.Build bb=be.getValue();
                 int bco=Pool.costOf(bn);
                 LinearLayout biRow=new LinearLayout(this); biRow.setOrientation(LinearLayout.HORIZONTAL); biRow.setGravity(Gravity.CENTER_VERTICAL);
-                biRow.setBackground(box(CARD,6,EDGE,1)); biRow.setPadding(10,7,10,7);
+                biRow.setBackground(ui.box(CARD,6,EDGE,1)); biRow.setPadding(10,7,10,7);
                 LinearLayout.LayoutParams bil=new LinearLayout.LayoutParams(-1,-2); bil.setMargins(0,0,0,4); biRow.setLayoutParams(bil);
                 TextView bnTv=new TextView(this); bnTv.setText(bn);
                 bnTv.setTextColor(bco>0?COSTC[bco]:BONE); bnTv.setTextSize(12); bnTv.setTypeface(null,android.graphics.Typeface.BOLD);
@@ -3304,7 +3215,7 @@ private boolean lastTapOk;
         }
 
         // ---- your units (ranked + contested) ----
-        addSecHdr(root, "YOUR UNITS", GOLD);
+        ui.addSecHdr(root, "YOUR UNITS", GOLD);
         int perRow=0; LinearLayout row=null;
         for(String name:uniqueBoard){
             if(perRow%3==0){ row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); root.addView(row); }
@@ -3314,7 +3225,7 @@ private boolean lastTapOk;
             String label=name+(t.isEmpty()?"":("  "+t))+(contest>0?("  ◉"+contest):"");
             chip.setText(label);
             chip.setTextColor(t.isEmpty()?ASH:tierColor(t)); chip.setTextSize(11); chip.setGravity(Gravity.CENTER);
-            chip.setBackground(box(CARD,6,t.isEmpty()?EDGE:tierColor(t),t.isEmpty()?1:2)); chip.setPadding(0,8,0,8);
+            chip.setBackground(ui.box(CARD,6,t.isEmpty()?EDGE:tierColor(t),t.isEmpty()?1:2)); chip.setPadding(0,8,0,8);
             LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(2,2,2,2); chip.setLayoutParams(chl);
             row.addView(chip); perRow++;
         }
@@ -3326,7 +3237,7 @@ private boolean lastTapOk;
         legend.setTextColor(DIM); legend.setTextSize(10); legend.setPadding(2,4,2,8); root.addView(legend);
 
         // ---- next move (econ/tempo) ----
-        addSecHdr(root, "NEXT MOVE", GOLD);
+        ui.addSecHdr(root, "NEXT MOVE", GOLD);
         TextView econ=new TextView(this);
         econ.setText(CompAdvisor.econCall(pool.getLevel(), pool.getGold(), pool.getStageRound()));
         econ.setTextColor(BONE); econ.setTextSize(12); econ.setPadding(2,2,2,6); root.addView(econ);
@@ -3379,7 +3290,7 @@ private boolean lastTapOk;
         PositionAdvisor.Plan p=PositionAdvisor.plan(board, pool.getStageRound());
 
         if(!p.hasBoard){
-            addSecHdr(root, "POSITION", GOLD);
+            ui.addSecHdr(root, "POSITION", GOLD);
             TextView t=new TextView(this);
             t.setText("Scan your board first — hold the sigil to Auto Scan (or use Board Scan in the POOL tab). Then come back here for a front/back placement map and the positioning checklist.");
             t.setTextColor(ASH); t.setTextSize(12); t.setPadding(2,2,2,8); root.addView(t);
@@ -3388,9 +3299,9 @@ private boolean lastTapOk;
 
         // ---- carry corner callout ----
         if(!p.carry.isEmpty()){
-            addSecHdr(root, "PROTECT YOUR CARRY", GOLD);
+            ui.addSecHdr(root, "PROTECT YOUR CARRY", GOLD);
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(box(CARD,8,GOLD,2)); card.setPadding(14,12,14,12);
+            card.setBackground(ui.box(CARD,8,GOLD,2)); card.setPadding(14,12,14,12);
             LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2); clp.setMargins(0,0,0,8); card.setLayoutParams(clp);
             TextView cn=new TextView(this); cn.setText(p.carry+"  →  "+p.carryCorner);
             cn.setTextColor(BONE); cn.setTextSize(15); cn.setTypeface(null,android.graphics.Typeface.BOLD); card.addView(cn);
@@ -3400,14 +3311,14 @@ private boolean lastTapOk;
         }
 
         // ---- front / back / flank lists ----
-        addSecHdr(root, "PLACEMENT MAP", GOLD);
+        ui.addSecHdr(root, "PLACEMENT MAP", GOLD);
         addPlaceRow(root, "BACK",  p.backline,  GOLD,  "hypercarries + casters, far from melee");
         addPlaceRow(root, "FRONT", p.frontline, BLOODL,"tanks + bruisers, soak the damage");
         if(!p.flankers.isEmpty())
             addPlaceRow(root, "FLANK", p.flankers, GREEN, "divers — side/front corner toward their backline");
 
         // ---- fundamentals checklist ----
-        addSecHdr(root, "FUNDAMENTALS", GOLD);
+        ui.addSecHdr(root, "FUNDAMENTALS", GOLD);
         for(String tip:p.tips){
             TextView tv=new TextView(this); tv.setText("•  "+tip);
             tv.setTextColor(BONE); tv.setTextSize(12); tv.setPadding(2,3,2,3); root.addView(tv);
@@ -3424,7 +3335,7 @@ private boolean lastTapOk;
         LinearLayout.LayoutParams rlp=new LinearLayout.LayoutParams(-1,-2); rlp.setMargins(0,2,0,2); row.setLayoutParams(rlp);
         TextView tag=new TextView(this); tag.setText(label); tag.setGravity(Gravity.CENTER);
         tag.setTextColor(VOID); tag.setTextSize(11); tag.setTypeface(null,android.graphics.Typeface.BOLD);
-        tag.setBackground(box(color,5,color,2)); tag.setPadding(0,6,0,6);
+        tag.setBackground(ui.box(color,5,color,2)); tag.setPadding(0,6,0,6);
         LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(0,-2,0.28f); tl.setMargins(0,0,8,0); tag.setLayoutParams(tl);
         row.addView(tag);
         TextView names=new TextView(this);
@@ -3440,7 +3351,7 @@ private boolean lastTapOk;
     // Realm (replaces carousels at 2-4 / 3-4 / 4-4); favoring one with 2+ offering
     // picks earns their Boon armory at 4-7. Track your two gods and your picks.
     private void buildGodTracker(LinearLayout root){
-        addSecHdr(root, "⛧ REALM OF GODS", GOLD);
+        ui.addSecHdr(root, "⛧ REALM OF GODS", GOLD);
         for(int slot=1;slot<=2;slot++){
             final int fs=slot;
             String god=pool.getGod(slot);
@@ -3454,9 +3365,9 @@ private boolean lastTapOk;
                     final String gn=SetData.GODS[g];
                     TextView gc=new TextView(this); gc.setText(gn);
                     gc.setTextColor(BONE); gc.setTextSize(11); gc.setGravity(Gravity.CENTER);
-                    gc.setBackground(box(CARD,6,EDGE,1)); gc.setPadding(0,10,0,10);
+                    gc.setBackground(ui.box(CARD,6,EDGE,1)); gc.setPadding(0,10,0,10);
                     LinearLayout.LayoutParams gcl=new LinearLayout.LayoutParams(0,-2,1f); gcl.setMargins(2,2,2,2); gc.setLayoutParams(gcl);
-                    pressFeedback(gc);
+                    ui.pressFeedback(gc);
                     gc.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                         pool.setGod(fs, gn); godPickSlot=0; buzz(); showPanel();
                     }});
@@ -3465,7 +3376,7 @@ private boolean lastTapOk;
             } else {
                 LinearLayout gr=new LinearLayout(this); gr.setOrientation(LinearLayout.HORIZONTAL);
                 gr.setGravity(Gravity.CENTER_VERTICAL);
-                gr.setBackground(box(CARD,6,god.isEmpty()?EDGE:GOLD,god.isEmpty()?1:2)); gr.setPadding(10,8,10,8);
+                gr.setBackground(ui.box(CARD,6,god.isEmpty()?EDGE:GOLD,god.isEmpty()?1:2)); gr.setPadding(10,8,10,8);
                 LinearLayout.LayoutParams grl=new LinearLayout.LayoutParams(-1,-2); grl.setMargins(0,0,0,4); gr.setLayoutParams(grl);
                 TextView gl=new TextView(this);
                 gl.setText(god.isEmpty()?("god "+(slot==1?"I":"II")+": tap to set"):god);
@@ -3552,10 +3463,10 @@ private boolean lastTapOk;
                 && TFTAccessibilityService.enabledInSettings(this);
 
         // ◇ PERMISSIONS
-        addSecHdr(root, "PERMISSIONS", GOLD);
+        ui.addSecHdr(root, "PERMISSIONS", GOLD);
 
         LinearLayout accCard=new LinearLayout(this); accCard.setOrientation(LinearLayout.VERTICAL);
-        accCard.setBackground(box(CARD,6,accEnabled?GREEN:EDGE,accEnabled?2:1)); accCard.setPadding(12,10,12,10);
+        accCard.setBackground(ui.box(CARD,6,accEnabled?GREEN:EDGE,accEnabled?2:1)); accCard.setPadding(12,10,12,10);
         LinearLayout.LayoutParams acardl=new LinearLayout.LayoutParams(-1,-2); acardl.setMargins(0,0,0,8); accCard.setLayoutParams(acardl);
         TextView accLabel=new TextView(this); accLabel.setText("Accessibility (silent scan)");
         accLabel.setTextColor(ASH); accLabel.setTextSize(10); accLabel.setLetterSpacing(0.05f); accCard.addView(accLabel);
@@ -3587,7 +3498,7 @@ private boolean lastTapOk;
             if(Build.VERSION.SDK_INT >= 33 && !accStuck){
                 TextView appInfoBtn=new TextView(this); appInfoBtn.setText("App settings");
                 appInfoBtn.setTextColor(BONE); appInfoBtn.setTextSize(12); appInfoBtn.setGravity(Gravity.CENTER);
-                appInfoBtn.setPadding(0,10,0,10); appInfoBtn.setBackground(box(CARD,6,EDGE,1));
+                appInfoBtn.setPadding(0,10,0,10); appInfoBtn.setBackground(ui.box(CARD,6,EDGE,1));
                 LinearLayout.LayoutParams aibl=new LinearLayout.LayoutParams(0,-2,1f); aibl.setMargins(0,0,4,0); appInfoBtn.setLayoutParams(aibl);
                 appInfoBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                     try{ Intent i=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
@@ -3598,7 +3509,7 @@ private boolean lastTapOk;
             }
             TextView accBtn=new TextView(this); accBtn.setText("Accessibility settings");
             accBtn.setTextColor(BONE); accBtn.setTextSize(12); accBtn.setGravity(Gravity.CENTER);
-            accBtn.setPadding(0,10,0,10); accBtn.setBackground(box(CARD,6,EDGE,1));
+            accBtn.setPadding(0,10,0,10); accBtn.setBackground(ui.box(CARD,6,EDGE,1));
             LinearLayout.LayoutParams abl=new LinearLayout.LayoutParams(0,-2,1f); accBtn.setLayoutParams(abl);
             accBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 openAccessibilitySettings();
@@ -3608,7 +3519,7 @@ private boolean lastTapOk;
         }
 
         // ◇ SCAN
-        addSecHdr(root, "SCAN", GOLD);
+        ui.addSecHdr(root, "SCAN", GOLD);
 
         scanStatusTv=new TextView(this);
         scanStatusTv.setText(lastScanStatus.isEmpty()?"tap Scan to auto-fill gold, level & augments":lastScanStatus);
@@ -3617,7 +3528,7 @@ private boolean lastTapOk;
 
         TextView scanBtn=new TextView(this); scanBtn.setText("Scan now");
         scanBtn.setTextColor(BONE); scanBtn.setTextSize(13); scanBtn.setGravity(Gravity.CENTER);
-        scanBtn.setPadding(0,12,0,12); scanBtn.setBackground(box(BLOOD,6,BLOODL,2));
+        scanBtn.setPadding(0,12,0,12); scanBtn.setBackground(ui.box(BLOOD,6,BLOODL,2));
         LinearLayout.LayoutParams sbl=new LinearLayout.LayoutParams(-1,-2); sbl.setMargins(0,0,0,4); scanBtn.setLayoutParams(sbl);
         scanBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ triggerScan(); }});
         root.addView(scanBtn);
@@ -3636,9 +3547,9 @@ private boolean lastTapOk;
         logHdrRow.addView(logHdr);
         TextView copyLogBtn=new TextView(this); copyLogBtn.setText("⎘ copy");
         copyLogBtn.setTextColor(ASH); copyLogBtn.setTextSize(10); copyLogBtn.setGravity(Gravity.CENTER);
-        copyLogBtn.setBackground(box(CARD,5,EDGE,1)); copyLogBtn.setPadding(18,7,18,7);
+        copyLogBtn.setBackground(ui.box(CARD,5,EDGE,1)); copyLogBtn.setPadding(18,7,18,7);
         LinearLayout.LayoutParams cplp=new LinearLayout.LayoutParams(-2,-2); cplp.setMargins(0,0,6,0); copyLogBtn.setLayoutParams(cplp);
-        pressFeedback(copyLogBtn);
+        ui.pressFeedback(copyLogBtn);
         copyLogBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             StringBuilder sb=new StringBuilder();
             synchronized(scanLog){ for(String l:scanLog) sb.append(l).append("\n"); }
@@ -3649,8 +3560,8 @@ private boolean lastTapOk;
         logHdrRow.addView(copyLogBtn);
         TextView clearLogBtn=new TextView(this); clearLogBtn.setText("✕ clear");
         clearLogBtn.setTextColor(ASH); clearLogBtn.setTextSize(10); clearLogBtn.setGravity(Gravity.CENTER);
-        clearLogBtn.setBackground(box(CARD,5,EDGE,1)); clearLogBtn.setPadding(18,7,18,7);
-        pressFeedback(clearLogBtn);
+        clearLogBtn.setBackground(ui.box(CARD,5,EDGE,1)); clearLogBtn.setPadding(18,7,18,7);
+        ui.pressFeedback(clearLogBtn);
         clearLogBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             clearScanLog(); mode=4; showPanel();
         }});
@@ -3662,7 +3573,7 @@ private boolean lastTapOk;
         boolean canDbgScan = Build.VERSION.SDK_INT >= 31 && TFTAccessibilityService.instance != null;
         TextView dbgScanBtn=new TextView(this); dbgScanBtn.setText("Debug scan (dump all OCR blocks)");
         dbgScanBtn.setTextColor(canDbgScan?BONE:ASH); dbgScanBtn.setTextSize(11); dbgScanBtn.setGravity(Gravity.CENTER);
-        dbgScanBtn.setPadding(0,10,0,10); dbgScanBtn.setBackground(box(CARD,6,canDbgScan?EDGE:DIM,1));
+        dbgScanBtn.setPadding(0,10,0,10); dbgScanBtn.setBackground(ui.box(CARD,6,canDbgScan?EDGE:DIM,1));
         LinearLayout.LayoutParams dbgl=new LinearLayout.LayoutParams(-1,-2); dbgl.setMargins(0,6,0,4); dbgScanBtn.setLayoutParams(dbgl);
         dbgScanBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             if(!canDbgScan){ Toast.makeText(OverlayService.this,accErrorMsg(),Toast.LENGTH_LONG).show(); return; }
@@ -3677,7 +3588,7 @@ private boolean lastTapOk;
         root.addView(dbgScanBtn);
 
         LinearLayout logBox=new LinearLayout(this); logBox.setOrientation(LinearLayout.VERTICAL);
-        logBox.setBackground(box(CARD,4,EDGE,1)); logBox.setPadding(10,8,10,8);
+        logBox.setBackground(ui.box(CARD,4,EDGE,1)); logBox.setPadding(10,8,10,8);
         LinearLayout.LayoutParams lbp=new LinearLayout.LayoutParams(-1,-2); lbp.setMargins(0,0,0,0); logBox.setLayoutParams(lbp);
         synchronized(scanLog){
             if(scanLog.isEmpty()){
@@ -3701,12 +3612,12 @@ private boolean lastTapOk;
         advBtn.setText(setupAdvanced?"▾  HIDE ADVANCED SETTINGS":"▸  ADVANCED SETTINGS & CALIBRATION");
         advBtn.setTextColor(BONE); advBtn.setTextSize(13); advBtn.setGravity(Gravity.CENTER);
         advBtn.setTypeface(null,android.graphics.Typeface.BOLD);
-        advBtn.setPadding(0,13,0,13); advBtn.setBackground(box(CARD,6,setupAdvanced?GOLD:EDGE,setupAdvanced?2:1));
+        advBtn.setPadding(0,13,0,13); advBtn.setBackground(ui.box(CARD,6,setupAdvanced?GOLD:EDGE,setupAdvanced?2:1));
         LinearLayout.LayoutParams advl=new LinearLayout.LayoutParams(-1,-2); advl.setMargins(0,16,0,4); advBtn.setLayoutParams(advl);
         advBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             setupAdvanced=!setupAdvanced; showPanel();
         }});
-        pressFeedback(advBtn);
+        ui.pressFeedback(advBtn);
         root.addView(advBtn);
         if(!setupAdvanced){
             TextView advHint=new TextView(this);
@@ -3719,9 +3630,9 @@ private boolean lastTapOk;
         // ◇ TEMPLATES
         // ◇ GAME MODE — same shared champion pool in every PvP mode; the advice
         // panels adapt (Hyper Roll has no interest/streak econ, Tocker's is PvE)
-        addSecHdr(root, "GAME MODE", GOLD);
-        pickRow(root, GAME_MODES, new int[]{0,1,2,3,4}, pool.getGameMode(), 9,
-            new PickSetter(){ public void pick(int v){
+        ui.addSecHdr(root, "GAME MODE", GOLD);
+        ui.pickRow(root, GAME_MODES, new int[]{0,1,2,3,4}, pool.getGameMode(), 9,
+            new Ui.PickSetter(){ public void pick(int v){
                 if(v==4 && !SetData.eventAvailable()){
                     Toast.makeText(OverlayService.this,
                         "No event-pool data yet — it arrives automatically via data sync once the event roster is published",
@@ -3745,10 +3656,10 @@ private boolean lastTapOk;
         final TextView moreTv=new TextView(this);
         moreTv.setText(setupShowAll?"▾ MORE SETTINGS — tap to hide"
                 :"▸ MORE SETTINGS — display, HUD, automation, templates…");
-        moreTv.setTextColor(setupShowAll?BONE:ASH); moreTv.setTextSize(ts(11));
+        moreTv.setTextColor(setupShowAll?BONE:ASH); moreTv.setTextSize(ui.ts(11));
         moreTv.setTypeface(null,android.graphics.Typeface.BOLD);
         moreTv.setPadding(14,12,14,12);
-        moreTv.setBackground(box(CARD,6,EDGE,1));
+        moreTv.setBackground(ui.box(CARD,6,EDGE,1));
         LinearLayout.LayoutParams morelp=new LinearLayout.LayoutParams(-1,-2);
         morelp.setMargins(0,10,0,6); moreTv.setLayoutParams(morelp);
         moreTv.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -3761,7 +3672,7 @@ private boolean lastTapOk;
         root.addView(advBox);
         root=advBox;   // sections below the fold add themselves in here
 
-        addSecHdr(root, "TEMPLATES", GOLD);
+        ui.addSecHdr(root, "TEMPLATES", GOLD);
         int tplCount=ChampionTemplates.boardTemplateCount();
         TextView tplCountTv=new TextView(this);
         tplCountTv.setText(tplCount==0
@@ -3772,7 +3683,7 @@ private boolean lastTapOk;
         if(tplCount>0){
             TextView clearTpl=new TextView(this); clearTpl.setText("Forget learned sprites");
             clearTpl.setTextColor(BONE); clearTpl.setTextSize(12); clearTpl.setGravity(Gravity.CENTER);
-            clearTpl.setPadding(0,10,0,10); clearTpl.setBackground(box(0xFF1A0C0E,6,BLOOD,2));
+            clearTpl.setPadding(0,10,0,10); clearTpl.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,2));
             LinearLayout.LayoutParams ctll=new LinearLayout.LayoutParams(-1,-2); ctll.setMargins(0,0,0,6); clearTpl.setLayoutParams(ctll);
             clearTpl.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 ChampionTemplates.clearAll(OverlayService.this); mode=4; showPanel();
@@ -3786,7 +3697,7 @@ private boolean lastTapOk;
         LinearLayout.LayoutParams sdl=new LinearLayout.LayoutParams(-1,-2); sdl.setMargins(0,14,0,14); scanDiv.setLayoutParams(sdl);
         root.addView(scanDiv);
 
-        addSecHdr(root, "TRANSPARENCY", GOLD);
+        ui.addSecHdr(root, "TRANSPARENCY", GOLD);
 
         int alphaPct=Math.round(pool.getAlpha()*100);
         final TextView alphaLabel=new TextView(this);
@@ -3818,20 +3729,20 @@ private boolean lastTapOk;
         });
         root.addView(alphaBar);
 
-        addSecHdr(root, "HAPTIC", GOLD);
-        pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getHaptic()?1:0, 0,
-            new PickSetter(){ public void pick(int v){ pool.setHaptic(v==1); showPanel(); }});
+        ui.addSecHdr(root, "HAPTIC", GOLD);
+        ui.pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getHaptic()?1:0, 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setHaptic(v==1); showPanel(); }});
 
-        addSecHdr(root, "IN-GAME HUD", GOLD);
+        ui.addSecHdr(root, "IN-GAME HUD", GOLD);
 
         TextView hudHint=new TextView(this);
         hudHint.setText("Drag the GOLD pill (tracked gold + projected income) above your gold counter; drag the XP pill above the level button. With AUTO GOLD & XP on, accuracy depends on the GOLD pill position — place it directly above your counter.");
         hudHint.setTextColor(DIM); hudHint.setTextSize(10); hudHint.setPadding(2,0,0,8); root.addView(hudHint);
 
-        pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getHudEnabled()?1:0, 14,
-            new PickSetter(){ public void pick(int v){ pool.setHudEnabled(v==1); if(v==1) addHud(); else removeHud(); showPanel(); }});
+        ui.pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getHudEnabled()?1:0, 14,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setHudEnabled(v==1); if(v==1) addHud(); else removeHud(); showPanel(); }});
 
-        addSecHdr(root, "AUTO GOLD & XP", GOLD);
+        ui.addSecHdr(root, "AUTO GOLD & XP", GOLD);
 
         TextView gwHint=new TextView(this);
         gwHint.setText("Reads gold and XP in the background every few seconds. Position the GOLD pill right above your counter for an accurate read. Pauses during scans and hunts. Needs the accessibility service.");
@@ -3847,7 +3758,7 @@ private boolean lastTapOk;
             btn.setTextColor(BONE); btn.setTextSize(12); btn.setGravity(Gravity.CENTER);
             btn.setPadding(0,10,0,10);
             boolean sel=(curGw==gv);
-            btn.setBackground(box(sel?BLOOD:CARD,6,sel?BLOODL:EDGE,sel?2:1));
+            btn.setBackground(ui.box(sel?BLOOD:CARD,6,sel?BLOODL:EDGE,sel?2:1));
             LinearLayout.LayoutParams lp2=new LinearLayout.LayoutParams(0,-2,1f); lp2.setMargins(0,0,4,0); btn.setLayoutParams(lp2);
             btn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 if(gv && (Build.VERSION.SDK_INT<31||TFTAccessibilityService.instance==null)){
@@ -3862,30 +3773,30 @@ private boolean lastTapOk;
         }
         root.addView(gwRow);
 
-        addSecHdr(root, "SHOP POSITION (hunt)", GOLD);
+        ui.addSecHdr(root, "SHOP POSITION (hunt)", GOLD);
 
         TextView spHint=new TextView(this);
         spHint.setText("Where THE HUNT starts looking for the shop. It now finds the shop by itself within a few seconds either way — set this only to skip that brief search.");
         spHint.setTextColor(DIM); spHint.setTextSize(10); spHint.setPadding(2,0,0,8); root.addView(spHint);
 
-        pickRow(root, new String[]{"Auto","Top","Bottom"}, new int[]{0,1,2}, pool.getShopPos(), 14,
-            new PickSetter(){ public void pick(int v){ pool.setShopPos(v); showPanel(); }});
+        ui.pickRow(root, new String[]{"Auto","Top","Bottom"}, new int[]{0,1,2}, pool.getShopPos(), 14,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setShopPos(v); showPanel(); }});
 
-        addSecHdr(root, "OPEN TAB", GOLD);
+        ui.addSecHdr(root, "OPEN TAB", GOLD);
 
-        pickRow(root, new String[]{"smart","always pool","last tab"}, new int[]{0,1,2}, pool.getStartTab(), 0,
-            new PickSetter(){ public void pick(int v){ pool.setStartTab(v); showPanel(); }});
+        ui.pickRow(root, new String[]{"smart","always pool","last tab"}, new int[]{0,1,2}, pool.getStartTab(), 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setStartTab(v); showPanel(); }});
 
         // ---- AUTOMATION ----
-        addSecHdr(root, "AUTOMATION", GOLD);
+        ui.addSecHdr(root, "AUTOMATION", GOLD);
         boolean aso=pool.getAutoScanOnOpen();
         TextView asoBtn=new TextView(this);
         asoBtn.setText((aso?"✓ ":"")+"auto-scan on open");
         asoBtn.setTextColor(BONE); asoBtn.setTextSize(12); asoBtn.setGravity(Gravity.CENTER); asoBtn.setPadding(0,11,0,11);
-        asoBtn.setBackground(box(aso?BLOOD:CARD,6,aso?BLOODL:EDGE,aso?2:1));
+        asoBtn.setBackground(ui.box(aso?BLOOD:CARD,6,aso?BLOODL:EDGE,aso?2:1));
         LinearLayout.LayoutParams asol=new LinearLayout.LayoutParams(-1,-2); asol.setMargins(0,0,0,4); asoBtn.setLayoutParams(asol);
         asoBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setAutoScanOnOpen(!pool.getAutoScanOnOpen()); showPanel(); }});
-        pressFeedback(asoBtn); root.addView(asoBtn);
+        ui.pressFeedback(asoBtn); root.addView(asoBtn);
         TextView asoHint=new TextView(this); asoHint.setText("a quick tap on the sigil reads gold & level straight away — no SCRY tap (needs the accessibility screenshot)");
         asoHint.setTextColor(DIM); asoHint.setTextSize(10); asoHint.setPadding(2,0,2,8); root.addView(asoHint);
 
@@ -3893,22 +3804,22 @@ private boolean lastTapOk;
         TextView slBtn=new TextView(this);
         slBtn.setText((sl?"✓ ":"")+"open results after a scan");
         slBtn.setTextColor(BONE); slBtn.setTextSize(12); slBtn.setGravity(Gravity.CENTER); slBtn.setPadding(0,11,0,11);
-        slBtn.setBackground(box(sl?BLOOD:CARD,6,sl?BLOODL:EDGE,sl?2:1));
+        slBtn.setBackground(ui.box(sl?BLOOD:CARD,6,sl?BLOODL:EDGE,sl?2:1));
         LinearLayout.LayoutParams sll=new LinearLayout.LayoutParams(-1,-2); sll.setMargins(0,0,0,4); slBtn.setLayoutParams(sll);
         slBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setSmartLanding(!pool.getSmartLanding()); showPanel(); }});
-        pressFeedback(slBtn); root.addView(slBtn);
+        ui.pressFeedback(slBtn); root.addView(slBtn);
         TextView slHint=new TextView(this); slHint.setText("after a scan, jump to the GOLD tab to see what was read instead of staying on SETUP");
         slHint.setTextColor(DIM); slHint.setTextSize(10); slHint.setPadding(2,0,2,8); root.addView(slHint);
 
         // ---- AUTO-CLOSE PANEL ----
-        addSecHdr(root, "AUTO-CLOSE PANEL", GOLD);
+        ui.addSecHdr(root, "AUTO-CLOSE PANEL", GOLD);
         TextView acHint=new TextView(this); acHint.setText("closes the panel automatically after this many seconds — matches the planning phase so you never leave it open mid-fight");
         acHint.setTextColor(DIM); acHint.setTextSize(10); acHint.setPadding(2,0,2,8); root.addView(acHint);
-        pickRow(root, new String[]{"15s","30s","45s","off"}, new int[]{15,30,45,0}, pool.getPanelTimeout(), 0,
-            new PickSetter(){ public void pick(int v){ pool.setPanelTimeout(v); showPanel(); }});
+        ui.pickRow(root, new String[]{"15s","30s","45s","off"}, new int[]{15,30,45,0}, pool.getPanelTimeout(), 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setPanelTimeout(v); showPanel(); }});
 
         // ---- DISPLAY ----
-        addSecHdr(root, "DISPLAY", GOLD);
+        ui.addSecHdr(root, "DISPLAY", GOLD);
 
         // compact tab row
         boolean compact=pool.getCompactTabs();
@@ -3916,22 +3827,22 @@ private boolean lastTapOk;
         LinearLayout.LayoutParams ctrl=new LinearLayout.LayoutParams(-1,-2); ctrl.setMargins(0,0,0,6); ctRow.setLayoutParams(ctrl);
         TextView ctOn=new TextView(this); ctOn.setText("compact tabs");
         ctOn.setTextColor(BONE); ctOn.setTextSize(12); ctOn.setGravity(Gravity.CENTER); ctOn.setPadding(0,10,0,10);
-        ctOn.setBackground(box(compact?BLOOD:CARD,6,compact?BLOODL:EDGE,compact?2:1));
+        ctOn.setBackground(ui.box(compact?BLOOD:CARD,6,compact?BLOODL:EDGE,compact?2:1));
         ctOn.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
         ctOn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setCompactTabs(!pool.getCompactTabs()); showPanel(); }});
-        pressFeedback(ctOn); ctRow.addView(ctOn);
+        ui.pressFeedback(ctOn); ctRow.addView(ctOn);
         TextView ltOn=new TextView(this); ltOn.setText("large text");
         boolean large=pool.getLargeText();
         ltOn.setTextColor(BONE); ltOn.setTextSize(12); ltOn.setGravity(Gravity.CENTER); ltOn.setPadding(0,10,0,10);
-        ltOn.setBackground(box(large?BLOOD:CARD,6,large?BLOODL:EDGE,large?2:1));
+        ltOn.setBackground(ui.box(large?BLOOD:CARD,6,large?BLOODL:EDGE,large?2:1));
         LinearLayout.LayoutParams ltlp=new LinearLayout.LayoutParams(0,-2,1f); ltlp.setMargins(6,0,0,0); ltOn.setLayoutParams(ltlp);
         ltOn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.setLargeText(!pool.getLargeText()); showPanel(); }});
-        pressFeedback(ltOn); ctRow.addView(ltOn);
+        ui.pressFeedback(ltOn); ctRow.addView(ltOn);
         root.addView(ctRow);
 
         // panel width
-        pickRow(root, new String[]{"slim","narrow","medium","full"}, new int[]{60,70,78,96}, pool.getPanelWidthPct(), 0,
-            new PickSetter(){ public void pick(int v){ pool.setPanelWidthPct(v); reopenPanelResized(); }});
+        ui.pickRow(root, new String[]{"slim","narrow","medium","full"}, new int[]{60,70,78,96}, pool.getPanelWidthPct(), 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setPanelWidthPct(v); reopenPanelResized(); }});
         TextView wHint=new TextView(this); wHint.setText("slim = less game obstruction  ·  full = default");
         wHint.setTextColor(DIM); wHint.setTextSize(10); wHint.setPadding(2,4,2,0); root.addView(wHint);
 
@@ -3940,14 +3851,14 @@ private boolean lastTapOk;
         TextView phLbl=new TextView(this); phLbl.setText("PANEL HEIGHT");
         phLbl.setTextColor(ASH); phLbl.setTextSize(10); phLbl.setLetterSpacing(0.08f); phLbl.setPadding(2,12,0,2);
         root.addView(phLbl);
-        pickRow(root, new String[]{"tall","half"}, new int[]{86,52}, pool.getPanelHeightPct(), 0,
-            new PickSetter(){ public void pick(int v){ pool.setPanelHeightPct(v); reopenPanelResized(); }});
+        ui.pickRow(root, new String[]{"tall","half"}, new int[]{86,52}, pool.getPanelHeightPct(), 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setPanelHeightPct(v); reopenPanelResized(); }});
 
         TextView paLbl=new TextView(this); paLbl.setText("PANEL POSITION");
         paLbl.setTextColor(ASH); paLbl.setTextSize(10); paLbl.setLetterSpacing(0.08f); paLbl.setPadding(2,12,0,2);
         root.addView(paLbl);
-        pickRow(root, new String[]{"top","middle","bottom"}, new int[]{1,0,2}, pool.getPanelAnchor(), 0,
-            new PickSetter(){ public void pick(int v){ pool.setPanelAnchor(v); reopenPanelResized(); }});
+        ui.pickRow(root, new String[]{"top","middle","bottom"}, new int[]{1,0,2}, pool.getPanelAnchor(), 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setPanelAnchor(v); reopenPanelResized(); }});
         TextView paHint=new TextView(this); paHint.setText("half height + top keeps your shop visible while you read the odds");
         paHint.setTextColor(DIM); paHint.setTextSize(10); paHint.setPadding(2,4,2,0); root.addView(paHint);
 
@@ -3955,8 +3866,8 @@ private boolean lastTapOk;
         TextView sigLbl=new TextView(this); sigLbl.setText("SIGIL SIZE");
         sigLbl.setTextColor(ASH); sigLbl.setTextSize(10); sigLbl.setLetterSpacing(0.08f); sigLbl.setPadding(2,12,0,2);
         root.addView(sigLbl);
-        pickRow(root, new String[]{"small","normal","large"}, new int[]{80,100,125}, pool.getSigilScalePct(), 0,
-            new PickSetter(){ public void pick(int v){ pool.setSigilScalePct(v); rebuildButton(); showPanel(); }});
+        ui.pickRow(root, new String[]{"small","normal","large"}, new int[]{80,100,125}, pool.getSigilScalePct(), 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setSigilScalePct(v); rebuildButton(); showPanel(); }});
 
         // accent theme — recolors buttons / highlights / the sigil; each swatch
         // previews its own bright accent so the choice is visible before tapping
@@ -3972,21 +3883,21 @@ private boolean lastTapOk;
             btn.setTextColor(sel?BONE:ASH); btn.setTextSize(11); btn.setGravity(Gravity.CENTER); btn.setPadding(0,10,0,10);
             // selected = filled with the theme's bright accent; otherwise the
             // accent is just the border so every option still shows its color
-            btn.setBackground(box(sel?bright:CARD,6,bright,sel?2:2));
+            btn.setBackground(ui.box(sel?bright:CARD,6,bright,sel?2:2));
             LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(0,-2,1f); blp.setMargins(i>0?4:0,0,0,0); btn.setLayoutParams(blp);
             btn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 pool.setAccentTheme(tv); repaintTheme();
             }});
-            pressFeedback(btn); thRow.addView(btn);
+            ui.pressFeedback(btn); thRow.addView(btn);
         }
         root.addView(thRow);
 
-        addSecHdr(root, "POSITION", GOLD);
+        ui.addSecHdr(root, "POSITION", GOLD);
 
         TextView resetPos=new TextView(this); resetPos.setText("Reset button position");
         resetPos.setTextColor(BONE); resetPos.setTextSize(12); resetPos.setGravity(Gravity.CENTER);
         resetPos.setPadding(0,10,0,10);
-        resetPos.setBackground(box(CARD,6,EDGE,1));
+        resetPos.setBackground(ui.box(CARD,6,EDGE,1));
         LinearLayout.LayoutParams rpl=new LinearLayout.LayoutParams(-1,-2); rpl.setMargins(0,0,0,0); resetPos.setLayoutParams(rpl);
         resetPos.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             btnLp.x=20; btnLp.y=300;
@@ -3994,18 +3905,18 @@ private boolean lastTapOk;
         }});
         root.addView(resetPos);
 
-        addSecHdr(root, "SMART SCAN", GOLD);
+        ui.addSecHdr(root, "SMART SCAN", GOLD);
 
         TextView ssInfo=new TextView(this);
         ssInfo.setText("Auto Scan finds units by their health bar and taps the exact spot, so calibration barely matters. Turn off to tap the calibrated grid instead.");
         ssInfo.setTextColor(ASH); ssInfo.setTextSize(10); ssInfo.setPadding(2,0,0,6); root.addView(ssInfo);
 
-        pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getSmartScan()?1:0, 0,
-            new PickSetter(){ public void pick(int v){ pool.setSmartScan(v==1); showPanel(); }});
+        ui.pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getSmartScan()?1:0, 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setSmartScan(v==1); showPanel(); }});
 
         root=setupOuter;   // back above the fold — scan essentials stay visible
 
-        addSecHdr(root, "FAST SCAN", GOLD);
+        ui.addSecHdr(root, "FAST SCAN", GOLD);
 
         TextView fsInfo=new TextView(this);
         fsInfo.setText(scanFastReady
@@ -4022,7 +3933,7 @@ private boolean lastTapOk;
             btn.setTextColor(BONE); btn.setTextSize(12); btn.setGravity(Gravity.CENTER);
             btn.setPadding(0,10,0,10);
             boolean sel=(scanFastReady==fv);
-            btn.setBackground(box(sel?BLOOD:CARD,6,sel?BLOODL:EDGE,sel?2:1));
+            btn.setBackground(ui.box(sel?BLOOD:CARD,6,sel?BLOODL:EDGE,sel?2:1));
             LinearLayout.LayoutParams lp2=new LinearLayout.LayoutParams(0,-2,1f); lp2.setMargins(0,0,4,0); btn.setLayoutParams(lp2);
             btn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 if(fv && !scanFastReady){
@@ -4039,15 +3950,15 @@ private boolean lastTapOk;
 
         root=advBox;   // Visual ID toggle is a tweakable — below the fold
 
-        addSecHdr(root, "INSTANT VISUAL ID", GOLD);
+        ui.addSecHdr(root, "INSTANT VISUAL ID", GOLD);
 
         TextView vidInfo=new TextView(this);
         int sprites=ChampionTemplates.boardTemplateCount();
         vidInfo.setText("Learns champions from popup reads; future scans skip the tap for known units. Uncertain matches still tap. Sprites learned: "+sprites+".");
         vidInfo.setTextColor(ASH); vidInfo.setTextSize(10); vidInfo.setPadding(2,0,0,6); root.addView(vidInfo);
 
-        pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getVisualId()?1:0, 0,
-            new PickSetter(){ public void pick(int v){ pool.setVisualId(v==1); showPanel(); }});
+        ui.pickRow(root, new String[]{"ON","OFF"}, new int[]{1,0}, pool.getVisualId()?1:0, 0,
+            new Ui.PickSetter(){ public void pick(int v){ pool.setVisualId(v==1); showPanel(); }});
 
         root=setupOuter;   // calibration + everything after stays above the fold
 
@@ -4058,7 +3969,7 @@ private boolean lastTapOk;
         root.addView(calDiv);
 
         String calMode = isPortrait ? "PORTRAIT" : "LANDSCAPE";
-        addSecHdr(root, "CALIBRATE SCAN  (" + calMode + ")", GOLD);
+        ui.addSecHdr(root, "CALIBRATE SCAN  (" + calMode + ")", GOLD);
 
         TextView calInfo=new TextView(this);
         calInfo.setText("Optional when Smart Scan is on — Auto Scan finds units by their health bars and does not use these positions. Calibration only sets the grid used as a fallback. Tap SHOW DOTS to see what Smart Scan actually detects.");
@@ -4067,7 +3978,7 @@ private boolean lastTapOk;
 
         TextView autoCalBtn=new TextView(this); autoCalBtn.setText("AUTO-CALIBRATE FROM BOARD");
         autoCalBtn.setTextColor(BONE); autoCalBtn.setTextSize(13); autoCalBtn.setGravity(Gravity.CENTER);
-        autoCalBtn.setPadding(0,12,0,12); autoCalBtn.setBackground(box(0xFF0D1A1A,6,0xFF00B0B0,2));
+        autoCalBtn.setPadding(0,12,0,12); autoCalBtn.setBackground(ui.box(0xFF0D1A1A,6,0xFF00B0B0,2));
         LinearLayout.LayoutParams acbl=new LinearLayout.LayoutParams(-1,-2); acbl.setMargins(0,0,0,6); autoCalBtn.setLayoutParams(acbl);
         autoCalBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ hexAutoCalibrate(); }});
         root.addView(autoCalBtn);
@@ -4083,7 +3994,7 @@ private boolean lastTapOk;
         if(pool.isDevMode()){
             TextView imgScanBtn=new TextView(this); imgScanBtn.setText("SCAN FROM IMAGE (dev test)");
             imgScanBtn.setTextColor(BONE); imgScanBtn.setTextSize(13); imgScanBtn.setGravity(Gravity.CENTER);
-            imgScanBtn.setPadding(0,12,0,12); imgScanBtn.setBackground(box(CARD,6,ASH,2));
+            imgScanBtn.setPadding(0,12,0,12); imgScanBtn.setBackground(ui.box(CARD,6,ASH,2));
             LinearLayout.LayoutParams isbl=new LinearLayout.LayoutParams(-1,-2); isbl.setMargins(0,0,0,6); imgScanBtn.setLayoutParams(isbl);
             imgScanBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 closePanel();
@@ -4109,8 +4020,8 @@ private boolean lastTapOk;
             diagRow.addView(diagHdr, new LinearLayout.LayoutParams(0,-2,1f));
             TextView copyDiag=new TextView(this); copyDiag.setText("⎘ copy");
             copyDiag.setTextColor(ASH); copyDiag.setTextSize(10); copyDiag.setGravity(Gravity.CENTER);
-            copyDiag.setBackground(box(CARD,5,EDGE,1)); copyDiag.setPadding(18,7,18,7);
-            pressFeedback(copyDiag);
+            copyDiag.setBackground(ui.box(CARD,5,EDGE,1)); copyDiag.setPadding(18,7,18,7);
+            ui.pressFeedback(copyDiag);
             copyDiag.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("tft-diagnostics",devDiagnostics()));
@@ -4123,7 +4034,7 @@ private boolean lastTapOk;
             TextView diagBox=new TextView(this); diagBox.setText(devDiagnostics());
             diagBox.setTextColor(ASH); diagBox.setTextSize(9);
             diagBox.setTypeface(android.graphics.Typeface.MONOSPACE);
-            diagBox.setBackground(box(CARD,4,EDGE,1)); diagBox.setPadding(10,8,10,8);
+            diagBox.setBackground(ui.box(CARD,4,EDGE,1)); diagBox.setPadding(10,8,10,8);
             diagBox.setLineSpacing(2,1f);
             LinearLayout.LayoutParams dbxp=new LinearLayout.LayoutParams(-1,-2); dbxp.setMargins(0,0,0,10); diagBox.setLayoutParams(dbxp);
             root.addView(diagBox);
@@ -4131,14 +4042,14 @@ private boolean lastTapOk;
 
         TextView tapCalBtn=new TextView(this); tapCalBtn.setText("TAP TO CALIBRATE (manual)");
         tapCalBtn.setTextColor(BONE); tapCalBtn.setTextSize(13); tapCalBtn.setGravity(Gravity.CENTER);
-        tapCalBtn.setPadding(0,12,0,12); tapCalBtn.setBackground(box(BLOOD,6,BLOODL,2));
+        tapCalBtn.setPadding(0,12,0,12); tapCalBtn.setBackground(ui.box(BLOOD,6,BLOODL,2));
         LinearLayout.LayoutParams tcbl=new LinearLayout.LayoutParams(-1,-2); tcbl.setMargins(0,0,0,12); tapCalBtn.setLayoutParams(tcbl);
         tapCalBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startTapCalibration(); }});
         root.addView(tapCalBtn);
 
         TextView adjGridBtn=new TextView(this); adjGridBtn.setText("ADJUST GRID (drag the dots)");
         adjGridBtn.setTextColor(BONE); adjGridBtn.setTextSize(13); adjGridBtn.setGravity(Gravity.CENTER);
-        adjGridBtn.setPadding(0,12,0,12); adjGridBtn.setBackground(box(CARD,6,GOLD,2));
+        adjGridBtn.setPadding(0,12,0,12); adjGridBtn.setBackground(ui.box(CARD,6,GOLD,2));
         LinearLayout.LayoutParams agbl=new LinearLayout.LayoutParams(-1,-2); agbl.setMargins(0,0,0,4); adjGridBtn.setLayoutParams(agbl);
         adjGridBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startGridAdjust(); }});
         root.addView(adjGridBtn);
@@ -4161,10 +4072,10 @@ private boolean lastTapOk;
             final float ndx=ngDelta[i][0], ndy=ngDelta[i][1];
             TextView b=new TextView(this); b.setText(ngLabels[i]);
             b.setTextColor(BONE); b.setTextSize(14); b.setGravity(Gravity.CENTER); b.setPadding(0,10,0,10);
-            b.setBackground(box(CARD,6,EDGE,1));
+            b.setBackground(ui.box(CARD,6,EDGE,1));
             LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(0,-2,1f); blp.setMargins(i>0?4:0,0,0,0); b.setLayoutParams(blp);
             b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ nudgeGrid(ndx,ndy); }});
-            pressFeedback(b); ngRow.addView(b);
+            ui.pressFeedback(b); ngRow.addView(b);
         }
         root.addView(ngRow);
         TextView ngHint=new TextView(this);
@@ -4186,7 +4097,7 @@ private boolean lastTapOk;
 
             TextView cMinus=new TextView(this); cMinus.setText("−");
             cMinus.setTextColor(BONE); cMinus.setTextSize(18); cMinus.setGravity(Gravity.CENTER);
-            cMinus.setPadding(0,6,0,6); cMinus.setBackground(box(CARD,4,EDGE,1));
+            cMinus.setPadding(0,6,0,6); cMinus.setBackground(ui.box(CARD,4,EDGE,1));
             LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(0,-2,0.8f); cmp.setMargins(0,0,4,0); cMinus.setLayoutParams(cmp);
             crow.addView(cMinus);
 
@@ -4197,7 +4108,7 @@ private boolean lastTapOk;
 
             TextView cPlus=new TextView(this); cPlus.setText("+");
             cPlus.setTextColor(BONE); cPlus.setTextSize(18); cPlus.setGravity(Gravity.CENTER);
-            cPlus.setPadding(0,6,0,6); cPlus.setBackground(box(CARD,4,EDGE,1));
+            cPlus.setPadding(0,6,0,6); cPlus.setBackground(ui.box(CARD,4,EDGE,1));
             LinearLayout.LayoutParams cpp=new LinearLayout.LayoutParams(0,-2,0.8f); cpp.setMargins(4,0,0,0); cPlus.setLayoutParams(cpp);
             crow.addView(cPlus);
 
@@ -4211,14 +4122,14 @@ private boolean lastTapOk;
 
         TextView showDots=new TextView(this); showDots.setText("SHOW DOTS");
         showDots.setTextColor(BONE); showDots.setTextSize(12); showDots.setGravity(Gravity.CENTER);
-        showDots.setPadding(0,10,0,10); showDots.setBackground(box(CARD,6,EDGE,2));
+        showDots.setPadding(0,10,0,10); showDots.setBackground(ui.box(CARD,6,EDGE,2));
         LinearLayout.LayoutParams sdlp=new LinearLayout.LayoutParams(0,-2,1f); sdlp.setMargins(0,0,4,0); showDots.setLayoutParams(sdlp);
         showDots.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ closePanel(); showProbeDots(); }});
         calBtnRow.addView(showDots);
 
         TextView alignRep=new TextView(this); alignRep.setText("SAVE ALIGNMENT REPORT");
         alignRep.setTextColor(BONE); alignRep.setTextSize(12); alignRep.setGravity(Gravity.CENTER);
-        alignRep.setPadding(0,11,0,11); alignRep.setBackground(box(CARD,6,GOLD,1));
+        alignRep.setPadding(0,11,0,11); alignRep.setBackground(ui.box(CARD,6,GOLD,1));
         LinearLayout.LayoutParams arl=new LinearLayout.LayoutParams(-1,-2); arl.setMargins(0,4,0,2); alignRep.setLayoutParams(arl);
         alignRep.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             if(Build.VERSION.SDK_INT<31||TFTAccessibilityService.instance==null){
@@ -4226,14 +4137,14 @@ private boolean lastTapOk;
             }
             closePanel(); saveAlignmentReport();
         }});
-        pressFeedback(alignRep); root.addView(alignRep);
+        ui.pressFeedback(alignRep); root.addView(alignRep);
         TextView arHint=new TextView(this);
         arHint.setText("saves a screenshot with the grid, the detected units and their pixel offsets drawn on it — the ground truth for fixing any misalignment");
         arHint.setTextColor(DIM); arHint.setTextSize(10); arHint.setPadding(2,0,2,10); root.addView(arHint);
 
         TextView resetCal=new TextView(this); resetCal.setText("RESET");
         resetCal.setTextColor(BONE); resetCal.setTextSize(12); resetCal.setGravity(Gravity.CENTER);
-        resetCal.setPadding(0,10,0,10); resetCal.setBackground(box(0xFF1A0C0E,6,BLOOD,1));
+        resetCal.setPadding(0,10,0,10); resetCal.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,1));
         resetCal.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
         resetCal.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             if(isPortrait) pool.resetPortraitCalibration(); else pool.resetCalibration();
@@ -4261,7 +4172,7 @@ private boolean lastTapOk;
 
         TextView nUp=new TextView(this); nUp.setText("▲ up");
         nUp.setTextColor(BONE); nUp.setTextSize(13); nUp.setGravity(Gravity.CENTER);
-        nUp.setPadding(0,12,0,12); nUp.setBackground(box(CARD,6,EDGE,2));
+        nUp.setPadding(0,12,0,12); nUp.setBackground(ui.box(CARD,6,EDGE,2));
         LinearLayout.LayoutParams nul=new LinearLayout.LayoutParams(0,-2,1f); nul.setMargins(0,0,4,0); nUp.setLayoutParams(nul);
 
         final TextView nVal=new TextView(this);
@@ -4272,7 +4183,7 @@ private boolean lastTapOk;
 
         TextView nDown=new TextView(this); nDown.setText("▼ down");
         nDown.setTextColor(BONE); nDown.setTextSize(13); nDown.setGravity(Gravity.CENTER);
-        nDown.setPadding(0,12,0,12); nDown.setBackground(box(CARD,6,EDGE,2));
+        nDown.setPadding(0,12,0,12); nDown.setBackground(ui.box(CARD,6,EDGE,2));
         LinearLayout.LayoutParams ndl=new LinearLayout.LayoutParams(0,-2,1f); ndl.setMargins(4,0,0,0); nDown.setLayoutParams(ndl);
 
         nUp.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
@@ -6394,7 +6305,7 @@ private boolean lastTapOk;
         b.setText(label);
         b.setTextColor(BONE); b.setTextSize(14); b.setTypeface(null,android.graphics.Typeface.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(box(0xE6B11A22,28,BONE,3));
+        b.setBackground(ui.box(0xE6B11A22,28,BONE,3));
         b.setPadding(48,26,48,26);
         b.setAlpha(0.97f);
         android.util.DisplayMetrics dm=getResources().getDisplayMetrics();
