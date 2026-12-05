@@ -367,36 +367,24 @@ public class ScreenScanner {
                 // all-digits match would miss it). Tallest box wins; among blocks
                 // within 4px of the same height prefer the rightmost — the gold
                 // counter is always in the far-right corner.
-                java.util.regex.Matcher gm = P_GOLD.matcher(raw);
-                if (gm.find()) {
-                    int v = Integer.parseInt(gm.group(1));
-                    if (v >= 0 && v <= 300) {
-                        boolean taller = box.height() > goldBoxH + 4;
-                        boolean sameHeight = box.height() >= goldBoxH - 4;
-                        boolean moreRight = box.centerX() > goldBoxX;
-                        if (taller || (sameHeight && moreRight)) {
-                            r.gold = v; goldBoxH = box.height(); goldBoxX = box.centerX();
-                        }
+                int v = HudParse.gold(raw, 300);
+                if (v >= 0) {
+                    boolean taller = box.height() > goldBoxH + 4;
+                    boolean sameHeight = box.height() >= goldBoxH - 4;
+                    boolean moreRight = box.centerX() > goldBoxX;
+                    if (taller || (sameHeight && moreRight)) {
+                        r.gold = v; goldBoxH = box.height(); goldBoxX = box.centerX();
                     }
                 }
                 continue;
             }
             // top-left band: level, XP progress, stage-round
-            if (r.level == -1 && P_LEVEL.matcher(raw).matches()) r.level = Integer.parseInt(raw);
+            if (r.level == -1) r.level = HudParse.level(raw);
             if (r.xpNeed < 0) {
-                java.util.regex.Matcher xm = P_XP.matcher(raw);
-                if (xm.find()) {
-                    int cur = Integer.parseInt(xm.group(1));
-                    int need = Integer.parseInt(xm.group(2));
-                    boolean valid = false;
-                    for (int x : SetData.XP_TO_NEXT) if (x == need) { valid = true; break; }
-                    if (valid && cur <= need) { r.xpCur = cur; r.xpNeed = need; }
-                }
+                int[] xp = HudParse.xp(raw);
+                if (xp != null) { r.xpCur = xp[0]; r.xpNeed = xp[1]; }
             }
-            if (r.stageRound.isEmpty()) {
-                java.util.regex.Matcher sm = P_STAGE.matcher(raw);
-                if (sm.find()) r.stageRound = sm.group(1) + "-" + sm.group(2);
-            }
+            if (r.stageRound.isEmpty()) r.stageRound = HudParse.stage(raw);
         }
         log("goldXp: gold=" + r.gold + " lvl=" + r.level
                 + " xp=" + r.xpCur + "/" + r.xpNeed + " stage=" + r.stageRound);
@@ -523,26 +511,20 @@ public class ScreenScanner {
             // gold: 0-99 in bottom-right corner. Use find() not matches() so a fused
             // coin glyph like "⛃53" still yields 53 instead of being discarded.
             if (cy > bottomStart && cx > leftHalf) {
-                java.util.regex.Matcher gm = P_GOLD.matcher(raw);
-                if (gm.find()) {
-                    int val = Integer.parseInt(gm.group(1));
-                    if (val >= 0 && val <= 999 && box.height() > goldBoxH) {
-                        r.gold = val;
-                        goldBoxH = box.height();
-                    }
+                int val = HudParse.gold(raw, 999);
+                if (val >= 0 && box.height() > goldBoxH) {
+                    r.gold = val;
+                    goldBoxH = box.height();
                 }
             }
 
             // level: standalone 1-10 in top-left corner (1 = Tocker's Trials start)
-            if (P_LEVEL.matcher(raw).matches() && cy < topEnd && cx < leftHalf && r.level == -1) {
-                r.level = Integer.parseInt(raw);
-            }
+            if (cy < topEnd && cx < leftHalf && r.level == -1) r.level = HudParse.level(raw);
 
             // stage-round indicator: "3-2" style, top strip of the screen
             if (r.stageRound.isEmpty() && cy < topEnd) {
-                java.util.regex.Matcher sm = P_STAGE.matcher(raw);
-                if (sm.find()) {
-                    r.stageRound = sm.group(1) + "-" + sm.group(2);
+                r.stageRound = HudParse.stage(raw);
+                if (!r.stageRound.isEmpty()) {
                     log("stage round: " + r.stageRound + " from \"" + raw + "\"");
                 }
             }
@@ -550,16 +532,10 @@ public class ScreenScanner {
             // XP progress: "cur/need" near the level button, top-left.
             // Validate need against the XP table so score fractions don't match.
             if (r.xpNeed < 0 && cy < topEnd && cx < leftHalf) {
-                java.util.regex.Matcher xm = P_XP.matcher(raw);
-                if (xm.find()) {
-                    int cur = Integer.parseInt(xm.group(1));
-                    int need = Integer.parseInt(xm.group(2));
-                    boolean valid = false;
-                    for (int x : SetData.XP_TO_NEXT) if (x == need) { valid = true; break; }
-                    if (valid && cur <= need) {
-                        r.xpCur = cur; r.xpNeed = need;
-                        log("xp: " + cur + "/" + need + " from \"" + raw + "\"");
-                    }
+                int[] xp = HudParse.xp(raw);
+                if (xp != null) {
+                    r.xpCur = xp[0]; r.xpNeed = xp[1];
+                    log("xp: " + xp[0] + "/" + xp[1] + " from \"" + raw + "\"");
                 }
             }
 
@@ -752,10 +728,6 @@ public class ScreenScanner {
     private static final java.util.regex.Pattern P_WORD_SEP = java.util.regex.Pattern.compile("[ ']+");
     // Hoisted per-block regexes (String.matches / Pattern.compile in a block loop
     // recompile the pattern for every OCR block).
-    private static final java.util.regex.Pattern P_LEVEL = java.util.regex.Pattern.compile("[1-9]|10");
-    private static final java.util.regex.Pattern P_STAGE = java.util.regex.Pattern.compile("\\b([1-9])-([1-7])\\b");
-    private static final java.util.regex.Pattern P_XP    = java.util.regex.Pattern.compile("\\b(\\d{1,3})\\s*/\\s*(\\d{1,3})\\b");
-    private static final java.util.regex.Pattern P_GOLD  = java.util.regex.Pattern.compile("(\\d{1,3})");
     private static final java.util.regex.Pattern P_GOLDNUM = java.util.regex.Pattern.compile("\\d{1,3}");
 
     private static List<String> buildChampList() {
