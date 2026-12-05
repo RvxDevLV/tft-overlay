@@ -52,24 +52,48 @@ def setdata_champs() -> list[str]:
     return re.findall(r'"([A-Za-z0-9]+)"', m.group(1))
 
 
+def _is_pos_int(n) -> bool:
+    return isinstance(n, int) and not isinstance(n, bool) and n > 0
+
+
+def _tier_errs(champs, label: str) -> list[str]:
+    """Same shape rule as RemoteData.validate / validRosterShape: 6-8 rows, tiers 1-5 non-empty."""
+    if not isinstance(champs, list) or not 6 <= len(champs) <= 8:
+        return [f"{label}champs must be 6-8 rows (index 0 + 5 cost tiers, up to 2 extra)"]
+    return [f"{label}cost-{c} tier is empty" for c in range(1, 6)
+            if not isinstance(champs[c], list) or not champs[c]]
+
+
 def validate(doc: dict) -> list[str]:
-    """Mirror RemoteData.validate(). Returns a list of problems ([] = ok)."""
+    """Mirror RemoteData.validate() and its event-block rules. Returns a list of problems ([] = ok)."""
     errs = []
     if not doc.get("setName"):
-        errs.append("missing setName")
+        errs.append("missing setName")   # the app only needs the key; an empty name would show blank
     champs = doc.get("champs")
-    if not isinstance(champs, list) or len(champs) != 6:
-        errs.append("champs must be 6 rows (index 0 + 5 cost tiers)")
-    else:
-        for c in range(1, 6):
-            tier = champs[c]
-            if not isinstance(tier, list) or not tier:
-                errs.append(f"cost-{c} tier is empty")
+    errs += _tier_errs(champs, "")
     size = doc.get("size")
-    if not isinstance(size, list) or len(size) != 6:
-        errs.append("size must be a 6-long array [unused,1c,2c,3c,4c,5c]")
-    elif not all(isinstance(n, int) and n > 0 for n in size[1:6]):
+    if not isinstance(size, list) or not isinstance(champs, list) or len(size) != len(champs):
+        errs.append("size must be an array as long as champs (index 0 + one entry per cost tier)")
+    elif not all(_is_pos_int(n) for n in size[1:6]):
         errs.append("size[1..5] must be positive integers (the app rejects the file otherwise)")
+
+    # The app silently DROPS a bad event block and keeps the main set; report it here instead.
+    ev = doc.get("event")
+    if ev is not None:
+        if not isinstance(ev, dict):
+            errs.append("event must be an object")
+        else:
+            errs += _tier_errs(ev.get("champs"), "event ")
+            esize = ev.get("size")
+            ec = ev.get("champs")
+            if esize is not None:
+                if not isinstance(esize, list) or not 6 <= len(esize) <= 8:
+                    errs.append("event size must be 6-8 entries")
+                elif not all(_is_pos_int(n) for n in esize[1:6]):
+                    errs.append("event size[1..5] must be positive integers")
+            used = esize if isinstance(esize, list) and 6 <= len(esize) <= 8 else size
+            if isinstance(ec, list) and isinstance(used, list) and len(used) < len(ec):
+                errs.append("event size row is shorter than its champ tiers")
     return errs
 
 
