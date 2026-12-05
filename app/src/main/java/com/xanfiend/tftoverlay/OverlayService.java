@@ -27,14 +27,14 @@ import android.widget.Toast;
 import java.util.List;
 
 public class OverlayService extends Service {
-    private WindowManager wm;
+    WindowManager wm;
     private View button;
     private View glowView;
     private android.animation.ValueAnimator glowAnim;
-    private View panel;
-    private Pool pool;
-    private int level = 8; // loaded from pool in onCreate
-    private int mode = 0; // 0 = scout grid, 1 = summary
+    View panel;
+    Pool pool;
+    int level = 8; // loaded from pool in onCreate
+    int mode = 0; // 0 = scout grid, 1 = summary
     private int lastBuiltMode = -1; // tab the panel last rendered, for scroll-to-top on switch
     // SETUP progressive disclosure: first-time users see only the setup path
     // (permissions + scan test); the ~17 tuning/calibration sections stay behind
@@ -45,8 +45,8 @@ public class OverlayService extends Service {
     // bump this each release so the footer shows the current version
     private static final String APP_VERSION = "v1.99.83";
     // item builder: index of selected components (1-9), -1 = none
-    private int itemA = -1, itemB = -1;
-    private boolean[] itemsHeld = new boolean[11]; // my-components multi-select (index 1-10)
+    int itemA = -1, itemB = -1;
+    boolean[] itemsHeld = new boolean[11]; // my-components multi-select (index 1-10)
     // one-step undo for the pool grid: the inverse of the last mark + a label.
     // null when there's nothing to undo. Cleared on reset and panel-close.
     private Runnable undoAction = null;
@@ -67,7 +67,7 @@ public class OverlayService extends Service {
 
     // Shop odds live in SetData so set updates stay one-file
     private static final int[][] ODDS = SetData.ODDS;
-    private static final int VOID=0xF20B0709,
+    static final int VOID=0xF20B0709,
         BONE=0xFFE0D5C0, ASH=0xFF7A6B60, CARD=0xFF16100F, EDGE=0xFF3A2024,
         GOLD=0xFFC9A227, GREEN=0xFF5FA046, DIM=0xFF564044;
     // primary accent (button bg + bright highlight/sigil) — themeable, set from
@@ -109,7 +109,7 @@ public class OverlayService extends Service {
     // Last time the gold watch successfully read the pinned HUD band. A fresh
     // watch read outranks any full-screen scan's gold guess — the scan zone can
     // latch a wrong number (a scan once wrote 951 while the watch read 51).
-    private long lastGoldWatchOkMs = 0;
+    long lastGoldWatchOkMs = 0;
     private String augFilter = ""; // ""=all, "S"/"A"/"B"/"C"=tier
     private java.util.List<String> augCompare = new java.util.ArrayList<>();
     private boolean trackingByScarcity = false;
@@ -132,8 +132,8 @@ public class OverlayService extends Service {
 
     // ---- in-game HUD: two tiny draggable numbers, meant to sit right above the
     // game's own gold counter and XP/level button ----
-    private TextView hudGoldView, hudXpView;
-    private WindowManager.LayoutParams hudGoldLp, hudXpLp;
+    TextView hudGoldView, hudXpView;
+    WindowManager.LayoutParams hudGoldLp, hudXpLp;
     private final android.os.Handler hudHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable hudTick;
     private android.animation.ValueAnimator hudGoldGlowAnim, hudXpGlowAnim;
@@ -143,16 +143,19 @@ public class OverlayService extends Service {
     private String lastScanStatus = "";
     private TextView scanStatusTv;
     private static OverlayService _instance;
+    private GoldWatch goldWatch;
+    private FastScan fastScan;
+    private ItemsTab itemsTab;
 
     // floating button label (scan progress, hunt status)
     private TextView btnLabel;
 
     // main-thread handler for scan, hunt and tap timers
-    private final android.os.Handler boardHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    final android.os.Handler boardHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     // hunt mode: polls the shop strip ~once a second (screenshot rate limit) and
     // auto-buys any marked champion the moment it appears in the shop
-    private boolean huntMode = false;
+    boolean huntMode = false;
     private boolean huntBusy = false; // a buy-tap sequence is in flight; skip captures
     private final java.util.List<String> huntBuys = new java.util.ArrayList<>();
     private final java.util.Map<String,Long> huntCooldown = new java.util.HashMap<>();
@@ -195,20 +198,12 @@ private boolean lastTapOk;
     // fast scan: an optional, persistent MediaProjection capture (separate from
     // the hunt's) that Board Scan / Opp Scan use instead of the 1/sec
     // accessibility screenshot when the user has enabled it in Settings.
-    private android.media.projection.MediaProjection scanProjection;
-    private android.hardware.display.VirtualDisplay scanVd;
-    private android.media.ImageReader scanReader;
-    private boolean scanFastReady = false;
+    boolean scanFastReady = false;
 
     // always-on gold/XP reader: periodically OCRs the bottom-right gold counter and
     // the top-left level/XP and syncs them into the HUD, so the numbers stay live
     // with no manual taps. Off by default; toggled in Settings. Uses the silent
     // accessibility screenshot at a relaxed cadence and yields to hunt/scan loops.
-    private boolean goldWatchOn = false;
-    private boolean goldWatchBusy = false;
-    private int goldWatchIdle = 0; // consecutive no-change reads — backs off the poll rate
-    private Runnable goldWatchRunnable;
-    private final android.os.Handler goldWatchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     // on-screen STOP button shown while the hunt or an auto-scan loop runs, so it
     // can be stopped with one obvious tap instead of finding the small floating sigil
@@ -249,7 +244,7 @@ private boolean lastTapOk;
     private static final String[] GAME_MODES = {"STANDARD","HYPER ROLL","DOUBLE UP","TOCKER'S","EVENT"};
 
     // auto-tap board scan: dispatches gestures to each hex, OCRs popup — no templates needed
-    private boolean autoScanPending = false;
+    boolean autoScanPending = false;
     // bumped on every (re)start; lets late-arriving background work (duplicate-skip
     // visual ID) detect whether it still belongs to the scan that's running/just finished
     private int autoScanGeneration = 0;
@@ -296,8 +291,8 @@ private boolean lastTapOk;
     // space them at least this far apart, otherwise most shots fail and their
     // champions get silently missed. 1050ms leaves a small margin over the 1000ms
     // limit. This sets the hard floor on auto-scan speed: ~1 second per unit.
-    private static final int MIN_SHOT_GAP_MS = 1050;
-    private long lastShotMs = 0;          // uptimeMillis of the most recent takeScreenshot request
+    static final int MIN_SHOT_GAP_MS = 1050;
+    long lastShotMs = 0;          // uptimeMillis of the most recent takeScreenshot request
     private int  autoTapOcrRetry  = 0;    // one OCR re-shot per probe when the popup is open but unread
     private int  autoTapShotRetry = 0;    // retries for the current probe when rate-limited
 
@@ -348,6 +343,9 @@ private boolean lastTapOk;
     @Override public void onCreate(){
         super.onCreate();
         _instance=this;
+        goldWatch=new GoldWatch(this);
+        fastScan=new FastScan(this);
+        itemsTab=new ItemsTab(this);
         goForeground(); // keep the process alive so the accessibility service isn't killed with it
         RemoteData.loadCachedOrBundled(this); // overlay synced set data before anything reads it
         pool = new Pool(this);
@@ -360,7 +358,7 @@ private boolean lastTapOk;
         vib = (Vibrator) getSystemService(VIBRATOR_SERVICE);
         addButton();
         if(pool.getHudEnabled()) addHud();
-        if(pool.getGoldWatch()) startGoldWatch();
+        if(pool.getGoldWatch()) goldWatch.startGoldWatch();
         new Thread(new Runnable(){ public void run(){ ChampionTemplates.load(OverlayService.this); }}).start();
     }
     @Override public int onStartCommand(Intent i, int f, int id){
@@ -431,7 +429,7 @@ private boolean lastTapOk;
     // Use at the most-read text: chip names, section headers, major value displays.
     private float ts(float sp){ return pool!=null && pool.getLargeText() ? sp+2f : sp; }
 
-    private Drawable box(int c,int r,int sc,int sw){
+    Drawable box(int c,int r,int sc,int sw){
         GradientDrawable normal=grad(c,r,sc,sw);
         GradientDrawable pressed=grad(shade(c,1.35f),r,sc,sw);
         StateListDrawable sl=new StateListDrawable();
@@ -453,7 +451,7 @@ private boolean lastTapOk;
     }
     // section header: small diamond glyph + bold colored label + a thin rule that
     // fades out to the right, so sections read at a glance while scrolling
-    private void addSecHdr(LinearLayout root, String text, int color){
+    void addSecHdr(LinearLayout root, String text, int color){
         LinearLayout h=new LinearLayout(this); h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL); h.setPadding(2,12,0,7);
         TextView t=new TextView(this); t.setText("◇ "+text);
@@ -832,7 +830,7 @@ private boolean lastTapOk;
     }
     // recompute HUD text from current pool state — income projection and
     // gold-to-next-level use the same math as the GOLD tab
-    private void refreshHud(){
+    void refreshHud(){
         if(hudGoldView==null) return;
         int gold=pool.getGold();
         int income=Pool.expectedIncome(gold, pool.getStreak());
@@ -950,7 +948,7 @@ private boolean lastTapOk;
     }
 
     @SuppressWarnings("deprecation")
-    private void showPanel(){
+    void showPanel(){
         // detect current orientation for calibration
         android.util.DisplayMetrics oriDm=new android.util.DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(oriDm);
@@ -2916,7 +2914,7 @@ private boolean lastTapOk;
         } else econUndoChip.setVisibility(View.GONE);
     }
 
-    private void refreshEcon(){
+    void refreshEcon(){
         refreshHud();
         refreshEconUndo();
         if(econGoldTv==null) return;
@@ -3079,150 +3077,6 @@ private boolean lastTapOk;
         return tv;
     }
 
-    // ---- ITEMS TAB ----
-    private void buildItems(LinearLayout root){
-        // instruction hint
-        TextView hint=new TextView(this);
-        hint.setText("Tap two components to see what they make");
-        hint.setTextColor(DIM); hint.setTextSize(10); hint.setPadding(2,0,2,8); root.addView(hint);
-
-        // 10 component chips in two rows of 5 (Frying Pan joins Spatula)
-        int[][] rows={{1,2,3,4,5},{6,7,8,9,10}};
-        for(int[] row : rows){
-            LinearLayout r=new LinearLayout(this); r.setPadding(0,0,0,4);
-            for(int i : row){
-                final int ci=i; boolean selA=(itemA==ci); boolean selB=(itemB==ci);
-                boolean sel=selA||selB;
-                TextView chip=new TextView(this); chip.setText(ItemData.COMPONENT_SHORT[ci]);
-                chip.setGravity(Gravity.CENTER); chip.setTextSize(11);
-                chip.setTextColor(sel?0xFF000000:BONE);
-                chip.setTypeface(null, sel?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-                int chipBg = selA?GOLD : (selB?GREEN : CARD);
-                int chipBorder = sel?0xFFFFFFFF:EDGE;
-                chip.setBackground(box(chipBg,6,chipBorder,sel?2:1));
-                chip.setPadding(4,10,4,10);
-                LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(3,0,3,0); chip.setLayoutParams(chl);
-                chip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                    if(itemA==-1){ itemA=ci; }
-                    else if(itemB==-1){ itemB=ci; }
-                    else { itemA=ci; itemB=-1; }
-                    showPanel();
-                }});
-                r.addView(chip);
-            }
-            // fill last row for even spacing
-            if(row.length<5){ for(int k=row.length;k<5;k++){ View sp=new View(this); sp.setLayoutParams(new LinearLayout.LayoutParams(0,1,1f)); r.addView(sp); } }
-            root.addView(r);
-        }
-
-        // result card
-        if(itemA!=-1 && itemB!=-1){
-            String result = ItemData.COMBOS[itemA][itemB];
-            if(result==null) result="Unknown — verify item table";
-            LinearLayout rCard=new LinearLayout(this); rCard.setOrientation(LinearLayout.VERTICAL);
-            rCard.setBackground(box(CARD,6,GOLD,2)); rCard.setPadding(14,12,14,12);
-            LinearLayout.LayoutParams rcl=new LinearLayout.LayoutParams(-1,-2); rcl.setMargins(0,10,0,0); rCard.setLayoutParams(rcl);
-            TextView rTop=new TextView(this);
-            rTop.setText(ItemData.COMPONENT_SHORT[itemA]+" + "+ItemData.COMPONENT_SHORT[itemB]);
-            rTop.setTextColor(ASH); rTop.setTextSize(11); rCard.addView(rTop);
-            TextView rName=new TextView(this); rName.setText(result);
-            rName.setTextColor(GOLD); rName.setTextSize(18); rName.setTypeface(null, android.graphics.Typeface.BOLD); rCard.addView(rName);
-            root.addView(rCard);
-        } else if(itemA!=-1){
-            // first component selected, waiting for second
-            TextView waiting=new TextView(this);
-            waiting.setText("→ "+ItemData.COMPONENTS[itemA]+" — tap a second component");
-            waiting.setTextColor(GOLD); waiting.setTextSize(12); waiting.setPadding(2,10,2,0); root.addView(waiting);
-        }
-
-        // clear button
-        if(itemA!=-1){
-            Button clear=new Button(this); clear.setText("Clear"); clear.setAllCaps(false);
-            clear.setBackground(box(CARD,6,EDGE,1)); clear.setTextColor(ASH); clear.setTextSize(12);
-            clear.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ itemA=-1; itemB=-1; showPanel(); } });
-            LinearLayout.LayoutParams brl=new LinearLayout.LayoutParams(-2,-2); brl.setMargins(0,6,0,0); clear.setLayoutParams(brl);
-            root.addView(clear);
-        }
-
-        // ── MY COMPONENTS — multi-select: tap all components you're holding, see every craftable item ──
-        addSecHdr(root, "MY COMPONENTS", ASH);
-        int[][] hRows={{1,2,3,4,5},{6,7,8,9,10}};
-        for(int[] hRow : hRows){
-            LinearLayout hr=new LinearLayout(this); hr.setPadding(0,0,0,4);
-            for(int i : hRow){
-                final int ci=i; boolean held=itemsHeld[ci];
-                TextView hchip=new TextView(this); hchip.setText(ItemData.COMPONENT_SHORT[ci]);
-                hchip.setGravity(Gravity.CENTER); hchip.setTextSize(11);
-                hchip.setTextColor(held?0xFF000000:BONE);
-                hchip.setTypeface(null, held?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-                hchip.setBackground(box(held?GOLD:CARD,6,held?0xFFFFFFFF:EDGE,held?2:1));
-                hchip.setPadding(4,10,4,10);
-                LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(3,0,3,0); hchip.setLayoutParams(chl);
-                hchip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ itemsHeld[ci]=!itemsHeld[ci]; showPanel(); }});
-                hr.addView(hchip);
-            }
-            root.addView(hr);
-        }
-        java.util.List<Integer> heldList=new java.util.ArrayList<>();
-        for(int i=1;i<=10;i++) if(itemsHeld[i]) heldList.add(i);
-        if(!heldList.isEmpty()){
-            TextView hClr=new TextView(this); hClr.setText("clear all");
-            hClr.setTextColor(DIM); hClr.setTextSize(10); hClr.setPadding(2,4,2,0);
-            hClr.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ java.util.Arrays.fill(itemsHeld,false); showPanel(); }});
-            root.addView(hClr);
-            int craftCt=0; for(int ai:heldList) for(int bi:heldList){ if(bi<ai) continue; String cr=ItemData.COMBOS[ai][bi]; if(cr!=null&&!cr.isEmpty()) craftCt++; }
-            addSecHdr(root, "CRAFTABLE  ("+craftCt+")", GOLD);
-            boolean anyCraft=false;
-            for(int ai : heldList){
-                for(int bi : heldList){
-                    if(bi<ai) continue; // each pair once (allow same component: BF+BF=IE)
-                    String res=ItemData.COMBOS[ai][bi];
-                    if(res==null||res.isEmpty()) continue;
-                    anyCraft=true;
-                    LinearLayout rc=new LinearLayout(this); rc.setOrientation(LinearLayout.HORIZONTAL); rc.setGravity(Gravity.CENTER_VERTICAL);
-                    rc.setBackground(box(CARD,6,EDGE,1)); rc.setPadding(12,8,12,8);
-                    LinearLayout.LayoutParams rcl=new LinearLayout.LayoutParams(-1,-2); rcl.setMargins(0,0,0,4); rc.setLayoutParams(rcl);
-                    TextView parts=new TextView(this); parts.setText(ItemData.COMPONENT_SHORT[ai]+" + "+ItemData.COMPONENT_SHORT[bi]);
-                    parts.setTextColor(ASH); parts.setTextSize(10);
-                    TextView arr=new TextView(this); arr.setText("  →  "); arr.setTextColor(DIM); arr.setTextSize(12);
-                    TextView nm=new TextView(this); nm.setText(res);
-                    nm.setTextColor(GOLD); nm.setTextSize(13); nm.setTypeface(null,android.graphics.Typeface.BOLD);
-                    nm.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
-                    rc.addView(parts); rc.addView(arr); rc.addView(nm); root.addView(rc);
-                }
-            }
-            if(!anyCraft){
-                TextView noItems=new TextView(this); noItems.setText("no items from these components");
-                noItems.setTextColor(DIM); noItems.setTextSize(11); noItems.setPadding(2,4,2,0); root.addView(noItems);
-            }
-        }
-
-        // traits section
-        TextView tdiv=new TextView(this);
-        tdiv.setText("❦ · ⋆ · ❦ · ⋆ · ❦ · ⋆ · ❦");
-        tdiv.setTextColor(EDGE); tdiv.setTextSize(9); tdiv.setGravity(Gravity.CENTER); tdiv.setPadding(0,14,0,4);
-        root.addView(tdiv);
-
-        addSecHdr(root, "TRAITS  ("+TraitData.TRAITS.length+")", GOLD);
-
-        for(String[] tr : TraitData.TRAITS){
-            LinearLayout tRow=new LinearLayout(this); tRow.setGravity(Gravity.CENTER_VERTICAL);
-            tRow.setBackground(box(CARD,6,EDGE,1)); tRow.setPadding(10,8,10,8);
-            LinearLayout.LayoutParams trl=new LinearLayout.LayoutParams(-1,-2); trl.setMargins(0,0,0,4); tRow.setLayoutParams(trl);
-            TextView tName=new TextView(this); tName.setText(tr[0]);
-            tName.setTextColor(BONE); tName.setTextSize(12); tName.setTypeface(null, android.graphics.Typeface.BOLD);
-            tName.setLayoutParams(new LinearLayout.LayoutParams(0,-2,2.2f));
-            TextView tBps=new TextView(this); tBps.setText(tr[1]);
-            tBps.setTextColor(GOLD); tBps.setTextSize(11);
-            tBps.setLayoutParams(new LinearLayout.LayoutParams(0,-2,2f));
-            TextView tEff=new TextView(this); tEff.setText(tr[2]);
-            tEff.setTextColor(ASH); tEff.setTextSize(10);
-            tEff.setLayoutParams(new LinearLayout.LayoutParams(0,-2,3f));
-            tRow.addView(tName); tRow.addView(tBps); tRow.addView(tEff);
-            root.addView(tRow);
-        }
-    }
-
     // ---- GUIDE TAB: sub-tabs for Augments and Items reference ----
     private void buildGuide(LinearLayout root){
         if(SetData.GODS.length>0) buildGodTracker(root); // Realm of Gods only exists in sets that have gods
@@ -3244,7 +3098,7 @@ private boolean lastTapOk;
         else if(guideTab==1) buildPosition(root);
         else if(guideTab==2) buildOpener(root);
         else if(guideTab==3) buildAugments(root);
-        else buildItems(root);
+        else itemsTab.buildItems(root);
     }
 
     // OPENER sub-tab: evergreen early-game tempo/econ arc + item-slam priority.
@@ -4001,7 +3855,7 @@ private boolean lastTapOk;
                     return;
                 }
                 pool.setGoldWatch(gv);
-                if(gv) startGoldWatch(); else stopGoldWatch();
+                if(gv) goldWatch.startGoldWatch(); else goldWatch.stopGoldWatch();
                 showPanel();
             }});
             gwRow.addView(btn);
@@ -4173,9 +4027,9 @@ private boolean lastTapOk;
             btn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 if(fv && !scanFastReady){
                     closePanel();
-                    startFastScanSetup();
+                    fastScan.startFastScanSetup();
                 } else if(!fv && scanFastReady){
-                    releaseScanCapture();
+                    fastScan.releaseScanCapture();
                     showPanel();
                 }
             }});
@@ -5458,7 +5312,7 @@ private boolean lastTapOk;
     }
 
     private void applyScanResult(ScreenScanner.ScanResult r){
-        applyScanGold(r.gold);
+        fastScan.applyScanGold(r.gold);
         if(r.level>=0){ level=r.level; pool.setLevel(r.level); }
         if(!r.stageRound.isEmpty()) pool.setStageRound(r.stageRound);
         if(r.xpNeed>0) pool.setXp(r.xpCur, r.xpNeed);
@@ -6146,7 +6000,7 @@ private boolean lastTapOk;
         // FAST SCAN: pull the popup from the live capture stream — no screenshot
         // call, no 1/sec rate limit
         if(scanFastReady){
-            Bitmap fast=captureScanFrame();
+            Bitmap fast=fastScan.captureScanFrame();
             if(fast!=null){ processProbeShot(fast); return; }
         }
         TFTAccessibilityService svc=TFTAccessibilityService.instance;
@@ -6435,7 +6289,7 @@ private boolean lastTapOk;
         if(btnLabel!=null) btnLabel.setText("SCRY");
         // one self-scry commits everything: gold, level, XP, stage (champs
         // were committed per probe as they were identified)
-        applyScanGold(autoScanGold);
+        fastScan.applyScanGold(autoScanGold);
         if(autoScanLevel>=0){ level=autoScanLevel; pool.setLevel(autoScanLevel); }
         if(autoScanXpNeed>0) pool.setXp(autoScanXpCur, autoScanXpNeed);
         if(!autoScanStage.isEmpty()) pool.setStageRound(autoScanStage);
@@ -6456,7 +6310,7 @@ private boolean lastTapOk;
         // no accessibility round-trip. Falls through to the accessibility
         // screenshot if a frame isn't ready yet (capture still warming up).
         if(scanFastReady){
-            Bitmap fast=captureScanFrame();
+            Bitmap fast=fastScan.captureScanFrame();
             if(fast!=null){
                 addScanLog("board scan: fast frame");
                 processPopupBitmap(fast);
@@ -6500,98 +6354,16 @@ private boolean lastTapOk;
             }, ScreenScanner.MODE_POPUP);
     }
 
-    // ---- fast scan: optional persistent screen-recording capture for Board/Opp Scan ----
-
-    private void startFastScanSetup(){
-        try{
-            ScanPermActivity.scanRequest=true;
-            Intent si=new Intent(this,ScanPermActivity.class);
-            si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(si);
-        }catch(Exception e){
-            ScanPermActivity.scanRequest=false;
-            onScanCaptureDenied();
-        }
-    }
-
     static void deliverScanProjection(android.media.projection.MediaProjection mp){
         OverlayService s=_instance;
         if(s==null){ try{ mp.stop(); }catch(Exception e){} return; }
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->s.onScanCaptureGranted(mp));
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->s.fastScan.onScanCaptureGranted(mp));
     }
     static void deliverScanProjectionDenied(){
         OverlayService s=_instance;
         if(s==null) return;
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->s.onScanCaptureDenied());
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->s.fastScan.onScanCaptureDenied());
     }
-
-    private void onScanCaptureGranted(android.media.projection.MediaProjection mp){
-        scanProjection=mp;
-        try{
-            android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
-            wm.getDefaultDisplay().getRealMetrics(dm);
-            int w=dm.widthPixels, h=dm.heightPixels;
-            scanProjection.registerCallback(new android.media.projection.MediaProjection.Callback(){}, boardHandler);
-            scanReader=android.media.ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,2);
-            scanVd=scanProjection.createVirtualDisplay("scryer-fastscan",w,h,dm.densityDpi,
-                android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                scanReader.getSurface(),null,null);
-            scanFastReady=true;
-            addScanLog("fast scan: ready "+w+"x"+h);
-            Toast.makeText(this,"⛧ Fast scan enabled — Board/Opp Scan now poll instantly",Toast.LENGTH_LONG).show();
-        }catch(Exception e){
-            addScanLog("ERR fast scan setup: "+e.getMessage());
-            releaseScanCapture();
-            Toast.makeText(this,"Fast scan setup failed — scans stay on the 1-second path",Toast.LENGTH_LONG).show();
-        }
-        mode=4; showPanel();
-    }
-    private void onScanCaptureDenied(){
-        Toast.makeText(this,"Fast scan permission denied — scans stay on the 1-second path",Toast.LENGTH_LONG).show();
-        mode=4; showPanel();
-    }
-    private void releaseScanCapture(){
-        scanFastReady=false;
-        try{ if(scanVd!=null) scanVd.release(); }catch(Exception e){}
-        scanVd=null;
-        try{ if(scanReader!=null) scanReader.close(); }catch(Exception e){}
-        scanReader=null;
-        try{ if(scanProjection!=null) scanProjection.stop(); }catch(Exception e){}
-        scanProjection=null;
-        ScanService.stop(this);
-    }
-    // grab the latest streamed frame, full-screen, no rate limit — null if none ready yet
-    private Bitmap captureScanFrame(){
-        if(!scanFastReady||scanReader==null) return null;
-        android.media.Image img=null;
-        try{
-            img=scanReader.acquireLatestImage();
-            if(img==null) return null;
-            android.media.Image.Plane plane=img.getPlanes()[0];
-            int w=img.getWidth(), h=img.getHeight();
-            int pixStride=plane.getPixelStride();
-            int rowPadding=plane.getRowStride()-pixStride*w;
-            Bitmap full=Bitmap.createBitmap(w+rowPadding/pixStride,h,Bitmap.Config.ARGB_8888);
-            full.copyPixelsFromBuffer(plane.getBuffer());
-            return full;
-        }catch(Exception e){
-            return null;
-        }finally{
-            if(img!=null){ try{ img.close(); }catch(Exception e2){} }
-        }
-    }
-
-    // A scan's full-screen gold parse yields to the gold watch when the watch has
-    // read the pinned HUD band recently — the watch zone is verified per-device,
-    // the scan zone is a whole-screen guess that has latched wrong numbers.
-    private void applyScanGold(int scanGold){
-        if(scanGold<0) return;
-        if(android.os.SystemClock.uptimeMillis()-lastGoldWatchOkMs<15000){
-            addScanLog("scan gold "+scanGold+" ignored — gold watch has a fresher read");
-            return;
-        }
-        pool.setGold(scanGold);
-    }
-
     // ---- on-screen STOP button + stray-overlay failsafe ----
 
     // A big, draggable STOP button shown while the hunt or an auto-scan runs. One
@@ -6717,102 +6489,6 @@ private boolean lastTapOk;
         }
     }
 
-    // ---- always-on gold/XP reader ----
-
-    private void startGoldWatch(){
-        if(goldWatchOn) return;
-        if(Build.VERSION.SDK_INT<31) return;
-        goldWatchOn=true;
-        goldWatchBusy=false;
-        goldWatchIdle=0;
-        addScanLog("gold watch: on");
-        goldWatchRunnable=new Runnable(){ public void run(){
-            if(!goldWatchOn) return;
-            goldWatchTick();
-            // back off to 6s once the numbers have been static for a while, so a
-            // parked screen between rounds barely costs anything; snap back to 2.5s
-            // the moment a value changes
-            goldWatchHandler.postDelayed(this, goldWatchIdle>=4 ? 6000 : 2500);
-        }};
-        goldWatchHandler.postDelayed(goldWatchRunnable, 1500);
-    }
-    private void stopGoldWatch(){
-        goldWatchOn=false;
-        if(goldWatchRunnable!=null){ goldWatchHandler.removeCallbacks(goldWatchRunnable); goldWatchRunnable=null; }
-        goldWatchBusy=false;
-    }
-    @SuppressWarnings("NewApi")
-    private void goldWatchTick(){
-        // yield while any capture-heavy mode is running so we don't fight the
-        // screenshot rate limit or interrupt a hunt/scan
-        if(goldWatchBusy||huntMode||autoScanPending) return;
-        if(panel!=null) return; // panel covers the game — nothing useful to read
-        TFTAccessibilityService svc=TFTAccessibilityService.instance;
-        if(svc==null) return;
-        // landscape only: after leaving TFT (home screen, other apps, portrait)
-        // the frames still contain digits — score bubbles, clocks — which were
-        // read as "gold" and overwrote the tracked values (gold and
-        // level kept resetting when exiting the game)
-        android.util.DisplayMetrics gwdm=new android.util.DisplayMetrics();
-        wm.getDefaultDisplay().getRealMetrics(gwdm);
-        if(gwdm.heightPixels>gwdm.widthPixels) return;
-        long sinceShot=android.os.SystemClock.uptimeMillis()-lastShotMs;
-        if(sinceShot<MIN_SHOT_GAP_MS) return;
-        goldWatchBusy=true;
-        lastShotMs=android.os.SystemClock.uptimeMillis();
-        // pin the gold-read region to the user's gold HUD pill: read the band just
-        // below it (the pill is parked above the game's gold counter). If the HUD is
-        // off, pass -1 so the scanner falls back to its corner heuristic.
-        final int gCx, gBandTop;
-        if(hudGoldView!=null && hudGoldLp!=null && hudGoldView.getHeight()>0){
-            gCx = hudGoldLp.x + hudGoldView.getWidth()/2;
-            gBandTop = hudGoldLp.y + hudGoldView.getHeight();
-        } else { gCx=-1; gBandTop=-1; }
-        try{
-            svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
-                new AccessibilityService.TakeScreenshotCallback(){
-                    @Override public void onSuccess(AccessibilityService.ScreenshotResult result){
-                        try{
-                            android.hardware.HardwareBuffer hb=result.getHardwareBuffer();
-                            Bitmap hw=Bitmap.wrapHardwareBuffer(hb,null);
-                            hb.close();
-                            Bitmap bmp=hw.copy(Bitmap.Config.ARGB_8888,false);
-                            hw.recycle();
-                            new ScreenScanner(OverlayService.this,null).scanGoldXp(bmp, gCx, gBandTop,
-                                new ScreenScanner.ScanCallback(){
-                                    public void onResult(ScreenScanner.ScanResult r){ goldWatchBusy=false; applyHudOnly(r); }
-                                    public void onError(String msg){ goldWatchBusy=false; }
-                                });
-                        }catch(Exception e){ goldWatchBusy=false; }
-                    }
-                    @Override public void onFailure(int errorCode){ goldWatchBusy=false; }
-                });
-        }catch(Exception e){ goldWatchBusy=false; }
-    }
-    // apply ONLY the gold/level/XP from a full scan — never touches pool champs,
-    // bench or augments, and never reopens the panel or toasts
-    private void applyHudOnly(ScreenScanner.ScanResult r){
-        boolean changed=false;
-        // only write + repaint when a value actually moved — saves a SharedPreferences
-        // commit and a HUD redraw on every static frame, and drives the idle backoff
-        if(r.gold>=0) lastGoldWatchOkMs=android.os.SystemClock.uptimeMillis();
-        if(r.gold>=0 && r.gold!=pool.getGold()){ pool.setGold(r.gold); changed=true; }
-        if(r.level>=0 && r.level!=level){ level=r.level; pool.setLevel(r.level); changed=true; }
-        if(r.xpNeed>0 && (r.xpCur!=pool.getXpCur() || r.xpNeed!=pool.getXpNeed())){ pool.setXp(r.xpCur, r.xpNeed); changed=true; }
-        if(!r.stageRound.isEmpty() && !r.stageRound.equals(pool.getStageRound())){ pool.setStageRound(r.stageRound); changed=true; }
-        if(changed){ goldWatchIdle=0; refreshHud(); if(panel!=null && mode==3) refreshEcon(); }
-        else goldWatchIdle++;
-    }
-
-    // Where the shop strip sits, honoring the SHOP POSITION override (0=auto,
-    // 1=top, 2=bottom). Auto = top in landscape, bottom in portrait.
-    private boolean shopAtTop(boolean portrait){
-        int pos=pool.getShopPos();
-        if(pos==1) return true;
-        if(pos==2) return false;
-        return !portrait;
-    }
-
     // ---- THE HUNT: shop watcher / auto-buy ----
     // Polls the shop strip once a second (the hard screenshot rate limit) and
     // taps any marked champion's shop card the moment it appears. The player
@@ -6883,7 +6559,7 @@ private boolean lastTapOk;
         huntLastShopMs=System.currentTimeMillis();
         android.util.DisplayMetrics hdm=new android.util.DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(hdm);
-        huntBandTop=shopAtTop(hdm.heightPixels>hdm.widthPixels);
+        huntBandTop=goldWatch.shopAtTop(hdm.heightPixels>hdm.widthPixels);
         huntBandLocked=false; huntBandMisses=0;
         huntProjection=mp;
         if(mp!=null) setupHuntCapture(); else huntFast=false;
@@ -7230,7 +6906,7 @@ private boolean lastTapOk;
         // hunt-buy chains, etc.) so none fire after shutdown holding a stale reference
         boardHandler.removeCallbacksAndMessages(null);
         releaseHuntCapture();
-        releaseScanCapture();
+        fastScan.releaseScanCapture();
         autoTapHandler.removeCallbacksAndMessages(null);
         if(glowAnim!=null){ glowAnim.cancel(); glowAnim=null; }
         dimHandler.removeCallbacksAndMessages(null); dimRunnable=null;
@@ -7241,7 +6917,7 @@ private boolean lastTapOk;
         hideImageScan();
         hideStopButton();
         clearInjecting();
-        stopGoldWatch();
+        goldWatch.stopGoldWatch();
         try{ if(button!=null) wm.removeView(button); }catch(Exception e){}
         try{ if(closeView!=null) wm.removeView(closeView); }catch(Exception e){}
         removeHud();
