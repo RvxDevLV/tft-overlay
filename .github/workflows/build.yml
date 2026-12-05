@@ -37,6 +37,11 @@ jobs:
       - name: Run unit tests (pure logic)
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Check set-data validator and data file
+        run: |
+          python3 scripts/test_gen_setdata.py
+          python3 scripts/gen_setdata.py --validate
+
       - name: Decode keystore
         if: github.event_name != 'pull_request'
         run: |
