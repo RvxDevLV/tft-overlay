@@ -43,14 +43,14 @@ public class OverlayService extends Service {
     private boolean iconsToastShown = false; // the icons-unavailable toast pollutes scan OCR — once per session
     private Vibrator vib;
     // bump this each release so the footer shows the current version
-    private static final String APP_VERSION = "v1.99.83";
+    static final String APP_VERSION = "v1.99.83";
     // item builder: index of selected components (1-9), -1 = none
     int itemA = -1, itemB = -1;
     boolean[] itemsHeld = new boolean[11]; // my-components multi-select (index 1-10)
     // one-step undo for the pool grid: the inverse of the last mark + a label.
     // null when there's nothing to undo. Cleared on reset and panel-close.
-    private Runnable undoAction = null;
-    private String undoLabel = null;
+    Runnable undoAction = null;
+    String undoLabel = null;
     // guide tab sub-selection: 0 = augments, 1 = items
     private int guideTab = 0;
     // god tracker: which slot (1/2) is currently showing the god picker, 0 = none
@@ -81,12 +81,12 @@ public class OverlayService extends Service {
         {0xFF8B4A0A, 0xFFE0851F},  // 3 Ember   (amber)
     };
     static final String[] THEME_NAMES = {"blood","void","abyss","ember"};
-    private static final int[] COSTC={0,0xFF9AA4B0,0xFF4E9E5A,0xFF3B82C4,0xFFB565D8,0xFFE0A93A,0xFF808080,0xFFD4AF37};
+    static final int[] COSTC={0,0xFF9AA4B0,0xFF4E9E5A,0xFF3B82C4,0xFFB565D8,0xFFE0A93A,0xFF808080,0xFFD4AF37};
 
     // chip references so we can update the count badge in place without rebuilding
     private TextView[] chipViews;
     private String[] chipNames;
-    private String buildSel=null; // BUILDS tab: champion whose meta items are shown
+    String buildSel=null; // BUILDS tab: champion whose meta items are shown
 
     // economy tab: held so refreshEcon() can update without rebuilding the panel
     private TextView undoBar;   // pool-grid undo control, shown only when undoAction != null
@@ -102,7 +102,7 @@ public class OverlayService extends Service {
     // one-step undo for the GOLD-tab round buttons (WON / LOST / NEXT ROUND):
     // a stray tap silently rewrites gold, streak, HP, record and stage — the
     // chip restores the exact prior snapshot. Action survives panel reopen.
-    private Runnable econUndoAction; private String econUndoLabel;
+    Runnable econUndoAction; String econUndoLabel;
     private TextView econUndoChip;
     private int poolFilter = 0; // 0=all, 1-5=cost tier
     private String poolTraitFilter = null; // null=all; else a TraitData trait name (learned via Pool.learnTraits)
@@ -110,8 +110,6 @@ public class OverlayService extends Service {
     // watch read outranks any full-screen scan's gold guess — the scan zone can
     // latch a wrong number (a scan once wrote 951 while the watch read 51).
     long lastGoldWatchOkMs = 0;
-    private String augFilter = ""; // ""=all, "S"/"A"/"B"/"C"=tier
-    private java.util.List<String> augCompare = new java.util.ArrayList<>();
     private boolean trackingByScarcity = false;
 
     // hold-to-repeat gold buttons
@@ -143,6 +141,7 @@ public class OverlayService extends Service {
     private String lastScanStatus = "";
     private TextView scanStatusTv;
     private static OverlayService _instance;
+    BuildsTab buildsTab;
     Ui ui;
     private GoldWatch goldWatch;
     private FastScan fastScan;
@@ -249,7 +248,7 @@ private boolean lastTapOk;
     // bumped on every (re)start; lets late-arriving background work (duplicate-skip
     // visual ID) detect whether it still belongs to the scan that's running/just finished
     private int autoScanGeneration = 0;
-    private java.util.List<String> autoScanResults = new java.util.ArrayList<>();
+    java.util.List<String> autoScanResults = new java.util.ArrayList<>();
     private int autoScanGold = -1;
     private int autoScanLevel = -1;
     private int autoScanXpCur = -1, autoScanXpNeed = -1; // XP progress from the same OCR pass
@@ -344,6 +343,7 @@ private boolean lastTapOk;
     @Override public void onCreate(){
         super.onCreate();
         _instance=this;
+        buildsTab=new BuildsTab(this);
         ui=new Ui(this);
         goldWatch=new GoldWatch(this);
         fastScan=new FastScan(this);
@@ -454,7 +454,7 @@ private boolean lastTapOk;
         return s.toString();
     }
 
-    private void buzz(){ try{ if(pool.getHaptic() && vib!=null) vib.vibrate(18); }catch(Exception e){} }
+    void buzz(){ try{ if(pool.getHaptic() && vib!=null) vib.vibrate(18); }catch(Exception e){} }
     // distinct double pulse so a finished scan can be felt without looking at the screen
     @SuppressWarnings("deprecation")
     private void buzzDone(){
@@ -824,7 +824,7 @@ private boolean lastTapOk;
         closeView.setScaleX(over?1.25f:1f); closeView.setScaleY(over?1.25f:1f);
     }
 
-    private void closePanel(){
+    void closePanel(){
         cancelPanelDismiss();
         if(panel!=null){ try{wm.removeView(panel);}catch(Exception e){} panel=null; panelLp=null; }
         if(goldRepeat!=null){ goldHandler.removeCallbacks(goldRepeat); goldRepeat=null; }
@@ -1050,11 +1050,11 @@ private boolean lastTapOk;
         content.addView(lvlHint);
         }
 
-        if(mode==5) buildBuilds(content);
+        if(mode==5) buildsTab.buildBuilds(content);
         else if(mode==4) buildSettings(content);
         else if(mode==3) buildEconomy(content);
         else if(mode==2) buildGuide(content);
-        else if(mode==1) buildSummary(content);
+        else if(mode==1) buildsTab.buildSummary(content);
         else buildGrid(content);
 
         if(reuse){
@@ -1078,7 +1078,7 @@ private boolean lastTapOk;
         lastBuiltMode=mode;
     }
 
-    private double rerollChance(String name){
+    double rerollChance(String name){
         int cost=Pool.costOf(name); if(cost==0) return 0;
         if(cost-1 >= ODDS[level].length) return 0;
         int slot=ODDS[level][cost-1]; if(slot==0) return 0;
@@ -1319,7 +1319,7 @@ private boolean lastTapOk;
                 LinearLayout wrapper=new LinearLayout(this);
                 wrapper.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams wlp=new LinearLayout.LayoutParams(0,-2,1f); wlp.setMargins(ti%4>0?4:0,0,0,0); wrapper.setLayoutParams(wlp);
-                LinearLayout tcell=buildChipCell(tn, fc);
+                LinearLayout tcell=buildsTab.buildChipCell(tn, fc);
                 tcell.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
                 wrapper.addView(tcell);
                 int remLeft=pool.remaining(tn);
@@ -1512,7 +1512,7 @@ private boolean lastTapOk;
             for(int j=0;j<rec.size();j++){
                 if(j%3==0){ rrow=new LinearLayout(this); root.addView(rrow); }
                 final String name=rec.get(j); final int fc=Pool.costOf(name);
-                LinearLayout cell=buildChipCell(name, fc);
+                LinearLayout cell=buildsTab.buildChipCell(name, fc);
                 rrow.addView(cell);
             }
             // fill the last row so cells keep even width
@@ -1605,7 +1605,7 @@ private boolean lastTapOk;
                 if(j%3==0){ row=new LinearLayout(this); root.addView(row); }
                 final String name=tierList.get(j); final int fc=cost;
                 if(idx<chipNames.length){ chipNames[idx]=name; idx++; }
-                LinearLayout cell=buildChipCell(name, fc);
+                LinearLayout cell=buildsTab.buildChipCell(name, fc);
                 row.addView(cell);
             }
             // pad the last row so cells keep even width when a filter thins a tier
@@ -1639,7 +1639,7 @@ private boolean lastTapOk;
     }
 
     // unit-tier badge colour: S gold, A green, B ash, C dim
-    private int tierColor(String t){
+    int tierColor(String t){
         if("S".equals(t)) return GOLD;
         if("A".equals(t)) return 0xFF4E9E5A;
         if("B".equals(t)) return ASH;
@@ -1647,145 +1647,6 @@ private boolean lastTapOk;
         return EDGE;
     }
 
-    // ---- BUILDS TAB: tap a champion -> the items that are meta on them ----
-    // meta data is per-set: flag it when the bundled snapshot is for a different set than the live roster
-    // also stale when the synced setdata.json names a newer live patch than the snapshot
-    private static boolean metaStale(String label, String patch){
-        if(!SetData.SET_NAME.startsWith(label.split(" \u00b7 ")[0])) return true;
-        return !SetData.PATCH.isEmpty() && !patch.isEmpty() && !SetData.PATCH.equals(patch);
-    }
-
-    private void buildBuilds(LinearLayout root){
-        ui.addSecHdr(root, "⚔ META BUILDS", GOLD);
-
-        TextView intro=new TextView(this);
-        intro.setText("Tap a champion for the items that carry on them this patch.  ✦ = meta itemizer · letter = unit tier (S best).");
-        intro.setTextColor(ASH); intro.setTextSize(10); intro.setLineSpacing(2,1f); intro.setPadding(2,0,2,2);
-        root.addView(intro);
-
-        TextView patch=new TextView(this);
-        boolean stale=metaStale(ChampItemData.SET_LABEL, ChampItemData.PATCH);
-        patch.setText(stale
-                ? "OUTDATED \u2014 snapshot is "+ChampItemData.SET_LABEL+" patch "+ChampItemData.PATCH+", live is "+SetData.SET_NAME.split(" - ")[0]+(SetData.PATCH.isEmpty()?"":" patch "+SetData.PATCH)+". Tiers and items are a rough guide only."
-                : "meta snapshot · patch "+ChampItemData.PATCH+" · verify vs your live tier list");
-        patch.setTextColor(stale?GOLD:DIM); patch.setTextSize(9); patch.setPadding(2,0,2,8);
-        root.addView(patch);
-
-        // detail card for the currently selected champion
-        if(buildSel!=null){
-            final int cost=Pool.costOf(buildSel);
-            ChampItemData.Build b=ChampItemData.get(buildSel);
-            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(ui.box(CARD,10, b!=null?GOLD:EDGE, 2)); card.setPadding(14,12,14,12);
-            LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2); cl.setMargins(0,2,0,10); card.setLayoutParams(cl);
-
-            LinearLayout hdr=new LinearLayout(this); hdr.setOrientation(LinearLayout.HORIZONTAL); hdr.setGravity(Gravity.CENTER_VERTICAL);
-            TextView nm=new TextView(this); nm.setText(buildSel);
-            nm.setTextColor(BONE); nm.setTextSize(17); nm.setTypeface(null,android.graphics.Typeface.BOLD);
-            nm.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
-            hdr.addView(nm);
-            TextView pip=new TextView(this); pip.setText(cost+"◈");
-            pip.setTextColor(COSTC[cost]); pip.setTextSize(14); pip.setTypeface(null,android.graphics.Typeface.BOLD);
-            hdr.addView(pip);
-            String selTier=ChampItemData.tierOf(buildSel);
-            if(!selTier.isEmpty()){
-                TextView tb=new TextView(this); tb.setText(selTier);
-                tb.setTextColor(0xFF000000); tb.setTextSize(12); tb.setTypeface(null,android.graphics.Typeface.BOLD);
-                tb.setGravity(Gravity.CENTER);
-                tb.setBackground(ui.box(tierColor(selTier),5,tierColor(selTier),0)); tb.setPadding(13,4,13,4);
-                LinearLayout.LayoutParams tbl=new LinearLayout.LayoutParams(-2,-2); tbl.setMargins(10,0,0,0); tb.setLayoutParams(tbl);
-                hdr.addView(tb);
-            }
-            card.addView(hdr);
-
-            if(b!=null){
-                TextView role=new TextView(this); role.setText(b.role+"  ·  "+b.comp);
-                role.setTextColor(GOLD); role.setTextSize(11); role.setTypeface(null,android.graphics.Typeface.BOLD);
-                role.setPadding(0,4,0,9); card.addView(role);
-
-                for(int i=0;i<b.items.length;i++){
-                    boolean bis=(i==0);
-                    LinearLayout irow=new LinearLayout(this); irow.setOrientation(LinearLayout.HORIZONTAL); irow.setGravity(Gravity.CENTER_VERTICAL);
-                    irow.setBackground(ui.box(bis?0xFF1A1400:VOID,6,bis?GOLD:EDGE,bis?2:1)); irow.setPadding(11,10,11,10);
-                    LinearLayout.LayoutParams irl=new LinearLayout.LayoutParams(-1,-2); irl.setMargins(0,0,0,4); irow.setLayoutParams(irl);
-                    TextView it=new TextView(this); it.setText("◆  "+b.items[i]);
-                    it.setTextColor(bis?GOLD:BONE); it.setTextSize(13);
-                    it.setTypeface(null, bis?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-                    it.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
-                    irow.addView(it);
-                    if(bis){
-                        TextView tag=new TextView(this); tag.setText("BIS");
-                        tag.setTextColor(0xFF000000); tag.setTextSize(9); tag.setTypeface(null,android.graphics.Typeface.BOLD);
-                        tag.setBackground(ui.box(GOLD,4,GOLD,0)); tag.setPadding(8,3,8,3); irow.addView(tag);
-                    }
-                    card.addView(irow);
-                }
-                if(b.note!=null && !b.note.isEmpty()){
-                    TextView note=new TextView(this); note.setText("✦  "+b.note);
-                    note.setTextColor(ASH); note.setTextSize(10); note.setLineSpacing(3,1f); note.setPadding(0,7,0,0);
-                    card.addView(note);
-                }
-            } else {
-                TextView fb=new TextView(this);
-                String tip = cost<=2
-                    ? "No meta build this patch — at 1-2 cost it's usually a trait-bot or reroll piece. Hold your items for your comp's marked carry (✦). If it must tank, slam Warmog's / Bramble / Gargoyle."
-                    : "No meta build this patch. Itemize your comp's marked carry (✦) instead. AP backline flexes Blue Buff / Jeweled Gauntlet / Deathcap; frontline wants Warmog's / Bramble / Gargoyle.";
-                fb.setText(tip);
-                fb.setTextColor(ASH); fb.setTextSize(11); fb.setLineSpacing(3,1f); fb.setPadding(0,8,0,2);
-                card.addView(fb);
-            }
-            root.addView(card);
-        } else {
-            TextView pick=new TextView(this);
-            pick.setText("— pick a champion below —");
-            pick.setTextColor(DIM); pick.setTextSize(10); pick.setGravity(Gravity.CENTER); pick.setPadding(0,4,0,8);
-            root.addView(pick);
-        }
-
-        // champion picker, grouped by cost
-        for(int cost=1;cost<SetData.CHAMPS.length;cost++){
-            if(SetData.CHAMPS[cost].length==0) continue;
-            int metaCt=0; for(String n:SetData.CHAMPS[cost]) if(ChampItemData.has(n)) metaCt++;
-            ui.addSecHdr(root, cost+"-COST"+(metaCt>0?"  ("+metaCt+" meta)":""), COSTC[cost]);
-            LinearLayout row=null; String[] arr=SetData.CHAMPS[cost];
-            for(int j=0;j<arr.length;j++){
-                if(j%3==0){ row=new LinearLayout(this); root.addView(row); }
-                final String name=arr[j];
-                boolean meta=ChampItemData.has(name);
-                boolean sel=name.equals(buildSel);
-                String tier=ChampItemData.tierOf(name);
-                TextView chip=new TextView(this);
-                String label=(meta?"✦ ":"")+name+(tier.isEmpty()?"":"  "+tier);
-                if(!tier.isEmpty() && !sel){
-                    android.text.SpannableString ss=new android.text.SpannableString(label);
-                    int st=label.length()-tier.length();
-                    ss.setSpan(new android.text.style.ForegroundColorSpan(tierColor(tier)), st, label.length(), 0);
-                    ss.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, label.length(), 0);
-                    chip.setText(ss);
-                } else {
-                    chip.setText(label);
-                }
-                chip.setTextColor(sel?0xFF000000:(meta?BONE:ASH));
-                chip.setTextSize(13); chip.setGravity(Gravity.CENTER); chip.setPadding(8,16,8,16);
-                chip.setTypeface(null, (sel||meta)?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
-                chip.setBackground(ui.box(sel?GOLD:CARD,6, sel?0xFFFFFFFF:(meta?GOLD:EDGE), (sel||meta)?2:1));
-                LinearLayout.LayoutParams chl=new LinearLayout.LayoutParams(0,-2,1f); chl.setMargins(3,3,3,3); chip.setLayoutParams(chl);
-                chip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ buildSel=name; buzz(); showPanel(); } });
-                ui.pressFeedback(chip);
-                row.addView(chip);
-            }
-            if(row!=null){ int fillN=(3-(arr.length%3))%3; for(int k=0;k<fillN;k++){ View sp=new View(this); sp.setLayoutParams(new LinearLayout.LayoutParams(0,1,1f)); row.addView(sp);} }
-        }
-
-        Button done=new Button(this); done.setText("DONE"); done.setAllCaps(false);
-        done.setBackground(ui.box(BLOOD,6,BLOODL,2)); done.setTextColor(BONE); done.setTextSize(15); done.setTypeface(null, android.graphics.Typeface.BOLD);
-        done.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ itemA=-1; itemB=-1; closePanel(); } });
-        LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(-1,-2); dl.setMargins(0,14,0,0); done.setLayoutParams(dl);
-        root.addView(done);
-    }
-
-    // A big two-line "rite" button: bold title over a small subtitle. These are
-    // the primary controls of the overlay — everything else is correction.
     private LinearLayout ritualBtn(String title, String subtitle, int bg, int border, boolean enabled){
         LinearLayout btn=new LinearLayout(this); btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER); btn.setPadding(8,16,8,14);
@@ -1801,14 +1662,12 @@ private boolean lastTapOk;
         ui.pressFeedback(btn);
         return btn;
     }
-
-    // Builds one champ cell: [ chip: name(+1) | count(-1) ][ opp badge ]
-    // Used by both the RECENT row and the cost grid.
-    // Record the inverse of a "copies seen" change as the pending undo, but only
-    // if the count actually moved (pool.add floors at 0, so a -1 at 0 is a no-op
-    // and must NOT arm an undo that would wrongly add a copy back).
-    // Toggle the in-place undo bar to match the pending undo (no panel rebuild).
-    private void refreshUndoBar(){
+    static String joinNames(java.util.List<String> l){
+        StringBuilder sb=new StringBuilder();
+        for(String s:l){ if(sb.length()>0) sb.append(", "); sb.append(s); }
+        return sb.toString();
+    }
+    void refreshUndoBar(){
         if(undoBar==null) return;
         if(undoAction!=null){
             undoBar.setText("↶ undo  "+undoLabel);
@@ -1817,571 +1676,9 @@ private boolean lastTapOk;
             undoBar.setVisibility(View.GONE);
         }
     }
-
-    private void recordSeenUndo(final String name, int before){
-        int applied = pool.seenCount(name) - before;
-        if(applied == 0) return;
-        final int inv = -applied;
-        undoAction = new Runnable(){ public void run(){ pool.add(name, inv); }};
-        undoLabel = (inv>0?"+":"") + inv + " " + name;
-    }
-
-    private LinearLayout buildChipCell(final String name, final int fc){
-        LinearLayout cell=new LinearLayout(this);
-        cell.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams cellLp=new LinearLayout.LayoutParams(0,-2,1f);
-        cellLp.setMargins(3,3,3,3); cell.setLayoutParams(cellLp);
-
-        final LinearLayout chip=new LinearLayout(this);
-        chip.setOrientation(LinearLayout.HORIZONTAL);
-        chip.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams chipLp=new LinearLayout.LayoutParams(0,-2,1f);
-        chip.setLayoutParams(chipLp);
-
-        final TextView nameTv=new TextView(this);
-        final TextView countTv=new TextView(this);
-
-        nameTv.setOnClickListener(new View.OnClickListener(){
-            public void onClick(View v){ int b=pool.seenCount(name); pool.add(name,1); recordSeenUndo(name,b); buzz(); paintChipPair(chip,nameTv,countTv,name,fc); refreshUndoBar(); }
-        });
-        // hold a name to mark/unmark it as prey for THE HUNT (auto-buy)
-        nameTv.setOnLongClickListener(new View.OnLongClickListener(){
-            public boolean onLongClick(View v){
-                if(!pool.toggleHunt(name)){
-                    Toast.makeText(OverlayService.this,"The hunt tracks at most 5 marks",Toast.LENGTH_SHORT).show();
-                    return true;
-                }
-                buzz();
-                Toast.makeText(OverlayService.this,
-                    pool.isHunted(name)?("✦ "+name+" marked — THE HUNT will buy it on sight")
-                                       :(name+" unmarked"),Toast.LENGTH_SHORT).show();
-                showPanel(); // refresh the hunt button subtitle + chip mark
-                return true;
-            }
-        });
-        countTv.setOnClickListener(new View.OnClickListener(){
-            public void onClick(View v){ int b=pool.seenCount(name); pool.add(name,-1); recordSeenUndo(name,b); buzz(); paintChipPair(chip,nameTv,countTv,name,fc); refreshUndoBar(); }
-        });
-
-        chip.addView(nameTv);
-        chip.addView(countTv);
-        paintChipPair(chip, nameTv, countTv, name, fc);
-
-        final TextView oppBadge=new TextView(this);
-        paintOpp(oppBadge, name);
-        oppBadge.setOnClickListener(new View.OnClickListener(){
-            public void onClick(View v){ pool.addOpp(name,1); buzz(); paintOpp(oppBadge,name); }
-        });
-        oppBadge.setOnLongClickListener(new View.OnLongClickListener(){
-            public boolean onLongClick(View v){ pool.addOpp(name,-1); buzz(); paintOpp(oppBadge,name); return true; }
-        });
-        LinearLayout.LayoutParams oppLp=new LinearLayout.LayoutParams(70,-1);
-        oppLp.setMargins(4,0,0,0); oppBadge.setLayoutParams(oppLp);
-
-        cell.addView(chip); cell.addView(oppBadge);
-        return cell;
-    }
-
-    // paints the chip as: [ name area (+1) ][ count area (-1) ]
-    // count area only appears when seen>0, and is a single-tap decrement (no hold)
-    private void paintChipPair(LinearLayout chip, TextView nameTv, TextView countTv, String name, int cost){
-        int seen=pool.seenCount(name);
-        if(seen>0){
-            // active: cost-colored, name on left, tappable count box on right
-            chip.setBackground(ui.box(COSTC[cost],6,0xFFFFFFFF,2));
-            nameTv.setText((pool.isHunted(name)?"✦ ":"")+name);
-            nameTv.setTextColor(0xFF000000);
-            nameTv.setTypeface(null, android.graphics.Typeface.BOLD);
-            nameTv.setTextSize(ui.ts(15));
-            nameTv.setGravity(Gravity.CENTER);
-            nameTv.setPadding(10,22,4,22);
-            LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(0,-2,1f); nameTv.setLayoutParams(nlp);
-
-            // count shows the number with a tiny minus hint; tapping it = -1
-            countTv.setText(seen+" \u2212");
-            countTv.setTextColor(0xFF000000);
-            countTv.setTypeface(null, android.graphics.Typeface.BOLD);
-            countTv.setTextSize(ui.ts(15));
-            countTv.setGravity(Gravity.CENTER);
-            countTv.setPadding(8,22,10,22);
-            countTv.setBackground(ui.box(0x33000000,0,0,0)); // subtle darken to show it's a separate tap zone
-            countTv.setVisibility(View.VISIBLE);
-            LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-2,-2); countTv.setLayoutParams(clp);
-        } else {
-            // inactive: just the name, full width, tap to +1
-            chip.setBackground(ui.box(CARD,6,pool.isHunted(name)?GOLD:EDGE,1));
-            nameTv.setText((pool.isHunted(name)?"✦ ":"")+name);
-            nameTv.setTextColor(BONE);
-            nameTv.setTypeface(null, android.graphics.Typeface.NORMAL);
-            nameTv.setTextSize(15);
-            nameTv.setGravity(Gravity.CENTER);
-            nameTv.setPadding(10,22,8,22);
-            LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(0,-2,1f); nameTv.setLayoutParams(nlp);
-            countTv.setText("");
-            countTv.setVisibility(View.GONE);
-        }
-    }
-
-    // opponent badge: shows a circle glyph, or the count when >0
-    private void paintOpp(TextView badge, String name){
-        int n=pool.oppCount(name);
-        badge.setGravity(Gravity.CENTER);
-        badge.setTextSize(13);
-        if(n>0){
-            badge.setText(n+"p");
-            // color ramps with pressure: 1-2 gold, 3+ blood
-            int c = n>=3 ? BLOOD : GOLD;
-            badge.setBackground(ui.box(c,6,n>=3?BLOODL:GOLD,2));
-            badge.setTextColor(n>=3?BONE:0xFF000000);
-            badge.setTypeface(null, android.graphics.Typeface.BOLD);
-        } else {
-            badge.setText("\u25C9");
-            badge.setBackground(ui.box(CARD,6,EDGE,1));
-            badge.setTextColor(ASH);
-            badge.setTypeface(null, android.graphics.Typeface.NORMAL);
-        }
-    }
-
-    // 3-star feasibility note. A 3-star needs 9 copies total.
-    // rem = copies still in the pool, s = copies you've marked seen/out.
-    // This is a rough guide on sparse input, framed honestly.
-    private String threeStarNote(int cost, int rem, int s){
-        // only really meaningful to show for units people chase to 3
-        if(rem<=0) return "3-star: impossible, pool empty";
-        if(rem < 9) {
-            // fewer than 9 copies left in the whole pool -> nobody can 3-star from here
-            return "3-star: not enough copies left (" + rem + ")";
-        }
-        // plenty left; only nudge for expensive units where it's a real question
-        if(cost>=4) return "3-star: possible, needs 9 (" + rem + " left)";
-        return null; // 1-3 cost with healthy pool: no need to clutter
-    }
-
-    // rounds a percentage to a coarse band so we never imply false precision.
-    // (the estimate is only as good as what the user tapped)
-    private int roundBand(int pct){
-        if(pct<=0) return 0;
-        if(pct>=95) return 95;
-        return Math.round(pct/5f)*5; // nearest 5%
-    }
-
-    // extracts the champion name from an auto-scan results entry
-    // (entries are "Name" plus an optional " ≈" visual-ID or " bench" marker)
-    private static String scanEntryName(String entry){
+    static String scanEntryName(String entry){
         return entry.replace(" ≈","").replace(" bench","").trim();
     }
-
-    private static String joinNames(java.util.List<String> l){
-        StringBuilder sb=new StringBuilder();
-        for(String s:l){ if(sb.length()>0) sb.append(", "); sb.append(s); }
-        return sb.toString();
-    }
-
-    // next trait breakpoint at or above count, from TraitData ("2 / 4 / 6 / 9").
-    // 0 = trait unknown or already at/above the top breakpoint.
-    private static int nextBreakpoint(String trait, int count){
-        for(String[] tr : TraitData.TRAITS){
-            if(!tr[0].equals(trait)) continue;
-            int best=0;
-            for(String part : tr[1].split("/")){
-                try{
-                    int bp=Integer.parseInt(part.trim());
-                    if(bp>=count){ best=bp; break; }
-                }catch(Exception e){}
-            }
-            return best;
-        }
-        return 0;
-    }
-
-    // AUGMENTS TAB: per-augment tier list + comp priorities + exclusions + mechanics.
-    private void buildAugments(LinearLayout root){
-        // augment round context banner
-        int augStg=pool.getStageNum(), augRnd=pool.getRoundNum();
-        boolean isAugRound=(augStg==2&&augRnd==1)||(augStg==3&&augRnd==2)||(augStg==4&&augRnd==2);
-        if(isAugRound){
-            int augNum=(augStg==2)?1:(augStg==3)?2:3;
-            TextView augBanner=new TextView(this);
-            augBanner.setText("★ AUGMENT OFFER NOW ("+augNum+"/3)  ·  pick S or A tier");
-            augBanner.setTextColor(0xFF0A0800); augBanner.setTextSize(12);
-            augBanner.setTypeface(null,android.graphics.Typeface.BOLD);
-            augBanner.setGravity(android.view.Gravity.CENTER);
-            augBanner.setBackground(ui.box(GOLD,6,0xFFE8C030,2)); augBanner.setPadding(10,10,10,10);
-            LinearLayout.LayoutParams abl=new LinearLayout.LayoutParams(-1,-2); abl.setMargins(0,0,0,10); augBanner.setLayoutParams(abl);
-            root.addView(augBanner);
-        }
-        // set label
-        TextView lbl=new TextView(this);
-        boolean augStale=metaStale(AugmentData.SET_LABEL, AugmentData.PATCH);
-        lbl.setText(AugmentData.SET_LABEL+(augStale?" \u2014 OUTDATED: live is "+SetData.SET_NAME.split(" - ")[0]+(SetData.PATCH.isEmpty()?"":" patch "+SetData.PATCH)+", treat as rough guide":""));
-        lbl.setTextColor(augStale?GOLD:DIM); lbl.setTextSize(9); lbl.setPadding(2,0,0,8); root.addView(lbl);
-
-        // ✦ YOUR AUGMENTS — remembered from scans that spotted them on screen
-        java.util.List<String> mine=pool.getMyAugments();
-        if(!mine.isEmpty()){
-            ui.addSecHdr(root, "YOUR AUGMENTS  ("+mine.size()+")", GOLD);
-            LinearLayout myCard=new LinearLayout(this); myCard.setOrientation(LinearLayout.VERTICAL);
-            myCard.setBackground(ui.box(CARD,6,GOLD,2)); myCard.setPadding(12,10,12,10);
-            LinearLayout.LayoutParams mcl=new LinearLayout.LayoutParams(-1,-2); mcl.setMargins(0,2,0,10); myCard.setLayoutParams(mcl);
-            for(String a:mine){
-                String tier=""; String comps="";
-                for(AugmentData.AugmentEntry ae:AugmentData.AUGMENTS){
-                    if(ae.name.equals(a)){ tier=ae.tier; comps=ae.comps; break; }
-                }
-                TextView at=new TextView(this);
-                at.setText((tier.isEmpty()?"":("["+tier+"]  "))+a+(comps.isEmpty()?"":("  ·  "+comps)));
-                at.setTextColor(BONE); at.setTextSize(11); at.setPadding(0,2,0,2);
-                myCard.addView(at);
-            }
-            root.addView(myCard);
-        }
-
-        // ---- tier-grouped augment list ----
-        int augVisCount=0; for(AugmentData.AugmentEntry a:AugmentData.AUGMENTS) if(augFilter.isEmpty()||augFilter.equals(a.tier)) augVisCount++;
-        // count only — the active filter is already shown by the pickRow below and
-        // the per-tier subheaders, so don't repeat the tier name here
-        ui.addSecHdr(root, "AUGMENTS  ("+augVisCount+")", GOLD);
-        // compare row: up to 3 pinned augments shown at the top; tap an aug card below to pin/unpin
-        if(!augCompare.isEmpty()){
-            LinearLayout cmpRow=new LinearLayout(this); cmpRow.setOrientation(LinearLayout.HORIZONTAL); cmpRow.setPadding(0,0,0,8);
-            for(String ca:augCompare){
-                String ct=""; int cClr=EDGE;
-                for(AugmentData.AugmentEntry ae:AugmentData.AUGMENTS){ if(ae.name.equals(ca)){ct=ae.tier;break;} }
-                if(ct.equals("S"))cClr=GOLD; else if(ct.equals("A"))cClr=GREEN; else if(ct.equals("B"))cClr=ASH;
-                TextView cc=new TextView(this); cc.setText((ct.isEmpty()?"":("["+ct+"]  "))+ca);
-                cc.setTextColor(BONE); cc.setTextSize(11); cc.setGravity(Gravity.CENTER);
-                cc.setBackground(ui.box(CARD,6,cClr,2)); cc.setPadding(10,6,10,6);
-                LinearLayout.LayoutParams ccl=new LinearLayout.LayoutParams(-2,-2); ccl.setMargins(0,0,6,4); cc.setLayoutParams(ccl);
-                cmpRow.addView(cc);
-            }
-            TextView clrCmp=new TextView(this); clrCmp.setText("✕");
-            clrCmp.setTextColor(BLOODL); clrCmp.setTextSize(12); clrCmp.setGravity(Gravity.CENTER);
-            clrCmp.setBackground(ui.box(CARD,6,EDGE,1)); clrCmp.setPadding(10,6,10,6);
-            clrCmp.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ augCompare.clear(); showPanel(); }});
-            cmpRow.addView(clrCmp);
-            root.addView(cmpRow);
-        }
-        int augFIdx=augFilter.isEmpty()?0:augFilter.equals("S")?1:augFilter.equals("A")?2:augFilter.equals("B")?3:4;
-        ui.pickRow(root, new String[]{"ALL","S","A","B","C"}, new int[]{0,1,2,3,4}, augFIdx, 8,
-            new Ui.PickSetter(){ public void pick(int v){ String[] ts={"","S","A","B","C"}; augFilter=ts[v]; showPanel(); }});
-
-        String[] tiers   = {"S",   "A",    "B",  "C"};
-        int[]    tierClr = {GOLD, GREEN,   ASH,  DIM};
-        int[]    tierCts = new int[tiers.length];
-        for(AugmentData.AugmentEntry a:AugmentData.AUGMENTS) for(int ti=0;ti<tiers.length;ti++) if(a.tier.equals(tiers[ti])){ tierCts[ti]++; break; }
-        java.util.List<String> takenAugs=pool.getMyAugments();
-        for(int t=0;t<tiers.length;t++){
-            if(!augFilter.isEmpty() && !augFilter.equals(tiers[t])) continue;
-            boolean headerAdded=false;
-            for(AugmentData.AugmentEntry aug : AugmentData.AUGMENTS){
-                if(!aug.tier.equals(tiers[t])) continue;
-                if(!headerAdded){
-                    TextView th=new TextView(this); th.setText(tiers[t]+"-Tier  ("+tierCts[t]+")");
-                    th.setTextColor(tierClr[t]); th.setTextSize(10);
-                    th.setTypeface(null, android.graphics.Typeface.BOLD);
-                    th.setPadding(2,8,0,4); root.addView(th);
-                    headerAdded=true;
-                }
-                boolean pinned=augCompare.contains(aug.name);
-                boolean taken=takenAugs.contains(aug.name);
-                LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(ui.box(taken?0xFF0D2210:CARD,6,taken?GREEN:pinned?tierClr[t]:EDGE,(taken||pinned)?2:1)); card.setPadding(10,8,10,8);
-                LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2); cl.setMargins(0,0,0,4); card.setLayoutParams(cl);
-                final String augName=aug.name; final int tClr=tierClr[t];
-                card.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                    if(augCompare.contains(augName)){ augCompare.remove(augName); }
-                    else { if(augCompare.size()>=3) augCompare.remove(0); augCompare.add(augName); }
-                    showPanel();
-                }});
-                card.setOnLongClickListener(new View.OnLongClickListener(){ public boolean onLongClick(View v){
-                    pool.addMyAugment(augName); buzz(); showPanel(); return true;
-                }});
-
-                LinearLayout row=new LinearLayout(this); row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                // tier badge
-                TextView badge=new TextView(this); badge.setText(tiers[t]);
-                badge.setTextColor(0xFF000000); badge.setTextSize(10);
-                badge.setTypeface(null, android.graphics.Typeface.BOLD); badge.setGravity(android.view.Gravity.CENTER);
-                badge.setBackground(ui.box(tierClr[t],4,0,0)); badge.setPadding(10,4,10,4);
-                LinearLayout.LayoutParams bl=new LinearLayout.LayoutParams(-2,-2); bl.setMargins(0,0,8,0); badge.setLayoutParams(bl);
-                // name
-                TextView nm=new TextView(this); nm.setText((taken?"✓ ":"")+aug.name);
-                nm.setTextColor(taken?GREEN:BONE); nm.setTextSize(13); nm.setTypeface(null, android.graphics.Typeface.BOLD);
-                nm.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
-                row.addView(badge); row.addView(nm); card.addView(row);
-                // comps
-                if(!aug.comps.isEmpty()){
-                    TextView cv=new TextView(this); cv.setText("→ "+aug.comps);
-                    cv.setTextColor(ASH); cv.setTextSize(11); cv.setPadding(0,2,0,0); card.addView(cv);
-                }
-                root.addView(card);
-            }
-        }
-
-        // divider before existing reference sections
-        TextView adiv=new TextView(this);
-        adiv.setText("❦ · ⋆ · ❦ · ⋆ · ❦ · ⋆ · ❦");
-        adiv.setTextColor(EDGE); adiv.setTextSize(9); adiv.setGravity(android.view.Gravity.CENTER); adiv.setPadding(0,10,0,4);
-        root.addView(adiv);
-
-        // comp priorities
-        ui.addSecHdr(root, "COMP PRIORITIES", GOLD);
-        for(String[] c : AugmentData.COMP_PRIORITIES){
-            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL);
-            row.setBackground(ui.box(CARD,6,EDGE,1)); row.setPadding(12,9,12,9);
-            LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2); rl.setMargins(0,0,0,5); row.setLayoutParams(rl);
-            TextView nm=new TextView(this); nm.setText(c[0]); nm.setTextColor(BONE); nm.setTextSize(13); nm.setTypeface(null, android.graphics.Typeface.BOLD);
-            TextView pr=new TextView(this); pr.setText(c[1]); pr.setTextColor(ASH); pr.setTextSize(11); pr.setLineSpacing(3,1f);
-            row.addView(nm); row.addView(pr); root.addView(row);
-        }
-
-        // exclusions
-        ui.addSecHdr(root, "KEY EXCLUSIONS", GOLD);
-        for(String ex : AugmentData.EXCLUSIONS){
-            TextView e=new TextView(this); e.setText("\u2022  "+ex);
-            e.setTextColor(BONE); e.setTextSize(11); e.setLineSpacing(3,1f); e.setPadding(2,0,2,5); root.addView(e);
-        }
-
-        // mechanics
-        ui.addSecHdr(root, "MECHANICS", GOLD);
-        for(String m : AugmentData.MECHANICS){
-            TextView mv=new TextView(this); mv.setText("\u2022  "+m);
-            mv.setTextColor(ASH); mv.setTextSize(11); mv.setLineSpacing(3,1f); mv.setPadding(2,0,2,5); root.addView(mv);
-        }
-
-        // fallback principle
-        TextView fb=new TextView(this); fb.setText(AugmentData.FALLBACK);
-        fb.setTextColor(DIM); fb.setTextSize(10); fb.setLineSpacing(3,1f); fb.setPadding(2,14,2,2); root.addView(fb);
-    }
-
-    private void buildSummary(LinearLayout root){
-        if(pool.isEmpty()){
-            LinearLayout emptyCard=new LinearLayout(this); emptyCard.setOrientation(LinearLayout.VERTICAL);
-            emptyCard.setBackground(ui.box(CARD,8,EDGE,1)); emptyCard.setPadding(18,16,18,16);
-            LinearLayout.LayoutParams ecl=new LinearLayout.LayoutParams(-1,-2); ecl.setMargins(0,4,0,0); emptyCard.setLayoutParams(ecl);
-            TextView emptyTitle=new TextView(this); emptyTitle.setText("\u29BF  Nothing tracked yet");
-            emptyTitle.setTextColor(BONE); emptyTitle.setTextSize(14); emptyTitle.setTypeface(null,android.graphics.Typeface.BOLD);
-            emptyTitle.setPadding(0,0,0,10); emptyCard.addView(emptyTitle);
-            String[] steps={
-                "1. Go to the POOL tab",
-                "2. Tap each champion you are playing or chasing",
-                "3. Come back here for roll odds and contest pressure"
-            };
-            for(String s:steps){
-                TextView sv=new TextView(this); sv.setText(s);
-                sv.setTextColor(ASH); sv.setTextSize(12); sv.setLineSpacing(3,1f); sv.setPadding(0,3,0,3);
-                emptyCard.addView(sv);
-            }
-            root.addView(emptyCard);
-            return;
-        }
-        List<String> names=pool.seenSorted();
-        String pin=pool.getPinned();
-        if(!pin.isEmpty() && names.contains(pin)){ names.remove(pin); names.add(0, pin); }
-
-        // tiny hint: long-press a card to pin your carry
-        TextView pinTip=new TextView(this);
-        pinTip.setText("long-press a unit to \u2605 pin it as your carry");
-        pinTip.setTextColor(DIM); pinTip.setTextSize(9); pinTip.setPadding(2,0,2,8); root.addView(pinTip);
-
-        // bench-thinning: junk units held shrink the pool and nudge odds up
-        ui.addSecHdr(root, "JUNK ON BENCH (thins the pool)", GOLD);
-        LinearLayout thinRow=new LinearLayout(this); thinRow.setOrientation(LinearLayout.HORIZONTAL);
-        for(int co=1;co<SetData.CHAMPS.length;co++){
-            if(SetData.CHAMPS[co].length==0) continue;
-            final int fcost=co; int jv=pool.getJunk(co);
-            LinearLayout jb=new LinearLayout(this); jb.setOrientation(LinearLayout.VERTICAL); jb.setGravity(Gravity.CENTER);
-            jb.setBackground(ui.box(CARD,5,jv>0?GOLD:EDGE,jv>0?2:1)); jb.setPadding(0,8,0,8);
-            LinearLayout.LayoutParams jl=new LinearLayout.LayoutParams(0,-2,1f); jl.setMargins(3,0,3,0); jb.setLayoutParams(jl);
-            TextView ct=new TextView(this); ct.setText(fcost+"c"); ct.setTextColor(COSTC[fcost]); ct.setTextSize(11); ct.setGravity(Gravity.CENTER);
-            TextView nt=new TextView(this); nt.setText(""+jv); nt.setTextColor(jv>0?GOLD:ASH); nt.setTextSize(15); nt.setTypeface(null, android.graphics.Typeface.BOLD); nt.setGravity(Gravity.CENTER);
-            jb.addView(ct); jb.addView(nt);
-            jb.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.addJunk(fcost,1); buzz(); showPanel(); } });
-            jb.setOnLongClickListener(new View.OnLongClickListener(){ public boolean onLongClick(View v){ pool.addJunk(fcost,-1); buzz(); showPanel(); return true; } });
-            thinRow.addView(jb);
-        }
-        root.addView(thinRow);
-        TextView thinHint=new TextView(this); thinHint.setText("tap +1 junk of a cost, long-press \u22121 \u00b7 auto-filled by scrying your bench");
-        thinHint.setTextColor(DIM); thinHint.setTextSize(9); thinHint.setPadding(2,4,2,10); root.addView(thinHint);
-
-        // \u2726 SYNERGIES \u2014 computed from your last board scry, using the champ\u2192trait
-        // mapping the overlay learns from unit popups. Unknown until scryed once.
-        if(!autoScanResults.isEmpty()){
-            java.util.LinkedHashMap<String,Integer> traitCounts=new java.util.LinkedHashMap<>();
-            java.util.List<String> unlearned=new java.util.ArrayList<>();
-            java.util.Set<String> boardNames=new java.util.LinkedHashSet<>();
-            for(String e:autoScanResults) boardNames.add(scanEntryName(e));
-            for(String n:boardNames){
-                java.util.List<String> ts=pool.traitsOf(n);
-                if(ts.isEmpty()){ if(!unlearned.contains(n)) unlearned.add(n); continue; }
-                for(String t:ts){
-                    Integer c=traitCounts.get(t);
-                    traitCounts.put(t, c==null?1:c+1);
-                }
-            }
-            if(!traitCounts.isEmpty() || !unlearned.isEmpty()){
-                ui.addSecHdr(root, "SYNERGIES \u00b7 LAST SCRY", GOLD);
-                if(!traitCounts.isEmpty()){
-                    StringBuilder syn=new StringBuilder();
-                    for(java.util.Map.Entry<String,Integer> e:traitCounts.entrySet()){
-                        int next=nextBreakpoint(e.getKey(), e.getValue());
-                        if(syn.length()>0) syn.append("   ");
-                        syn.append(e.getKey()).append(" ").append(e.getValue());
-                        if(next>0) syn.append("/").append(next);
-                    }
-                    TextView synTv=new TextView(this); synTv.setText(syn.toString());
-                    synTv.setTextColor(BONE); synTv.setTextSize(12); synTv.setLineSpacing(4,1f);
-                    synTv.setPadding(2,0,2,2); root.addView(synTv);
-                    // 1-more gap: traits where adding 1 unit hits the next breakpoint
-                    java.util.List<String> gapList=new java.util.ArrayList<>();
-                    for(java.util.Map.Entry<String,Integer> ge:traitCounts.entrySet()){
-                        int nb=nextBreakpoint(ge.getKey(),ge.getValue());
-                        if(nb>0 && nb==ge.getValue()+1) gapList.add(ge.getKey()+" →"+nb);
-                    }
-                    if(!gapList.isEmpty()){
-                        TextView gapTv=new TextView(this);
-                        gapTv.setText("1 more: "+android.text.TextUtils.join("  ·  ",gapList));
-                        gapTv.setTextColor(GOLD); gapTv.setTextSize(12);
-                        gapTv.setTypeface(null,android.graphics.Typeface.BOLD);
-                        gapTv.setPadding(2,3,2,4); root.addView(gapTv);
-                    }
-                }
-                if(!unlearned.isEmpty()){
-                    TextView un=new TextView(this);
-                    un.setText("traits not yet learned: "+joinNames(unlearned)+" \u2014 scry them once with a tap");
-                    un.setTextColor(DIM); un.setTextSize(9); un.setPadding(2,2,2,8); root.addView(un);
-                }
-            }
-        }
-
-        // tier totals (pool remaining per cost, minus junk) for the rolldown sim
-        int[] tierTotal=new int[SetData.CHAMPS.length];
-        for(int co=1;co<SetData.CHAMPS.length;co++){
-            if(SetData.CHAMPS[co].length==0) continue;
-            int t=0; for(String n:SetData.CHAMPS[co]) t+=pool.remaining(n);
-            t-=pool.getJunk(co); tierTotal[co]=Math.max(0,t);
-        }
-        int rollGold=Math.min(60, pool.getGold());
-
-        for(final String name:names){
-            int co=Pool.costOf(name); int s=pool.seenCount(name); int rem=pool.remaining(name);
-            int players=pool.oppCount(name);
-            int poolSize=co>0&&co<SetData.SIZE.length?SetData.SIZE[co]:0;
-            double takenFrac = poolSize>0 ? (double)s/poolSize : 0;
-            final boolean pinned = pool.isPinned(name);
-
-            int accent; boolean clean=false;
-            if(rem<=0){ accent=BLOODL; }
-            else if(takenFrac>=0.55 || players>=3){ accent=BLOODL; }
-            else if(takenFrac>=0.35 || players==2){ accent=GOLD; }
-            else { accent=EDGE; clean=true; }
-            if(pinned) accent=GOLD; // pinned carry always stands out
-
-            LinearLayout card=new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL);
-            int bw = (clean && !pinned) ? 1 : 2;
-            card.setBackground(ui.box(CARD,6,accent,bw)); card.setPadding(12,12,10,12);
-            LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2); cl.setMargins(0,0,0,7); card.setLayoutParams(cl);
-            // long-press a card to pin/unpin it as your carry
-            card.setOnLongClickListener(new View.OnLongClickListener(){
-                public boolean onLongClick(View v){ pool.setPinned(pinned?"":name); buzz(); showPanel(); return true; }
-            });
-
-            TextView dot=new TextView(this); dot.setText(""+co); dot.setTextColor(0xFF000000); dot.setTextSize(11); dot.setGravity(Gravity.CENTER);
-            dot.setBackground(ui.box(COSTC[co],4,0,0)); dot.setWidth(44); dot.setHeight(44); card.addView(dot);
-
-            LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(12,0,0,0);
-            mid.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
-            TextView nm=new TextView(this); nm.setText((pinned?"\u2605 ":"")+name); nm.setTextColor(pinned?GOLD:BONE); nm.setTextSize(15); nm.setTypeface(null, android.graphics.Typeface.BOLD);
-            // facts line: copies left + players contesting
-            String line = rem+" / "+poolSize+" left";
-            if(players>0) line += "  \u00b7  "+players+(players==1?" player":" players");
-            TextView sub=new TextView(this); sub.setText(line); sub.setTextColor(ASH); sub.setTextSize(11);
-            mid.addView(nm); mid.addView(sub);
-
-            // 3-star feasibility: a 3-star needs 9 copies. show only if relevant.
-            String feas = threeStarNote(co, rem, s);
-            if(feas!=null){
-                TextView f=new TextView(this); f.setText(feas);
-                f.setTextColor(rem < (9 - 0) ? GOLD : ASH); f.setTextSize(10); mid.addView(f);
-            }
-            // ⛧ rolldown forecast: P(finding 1/2/3 copies) spending current gold.
-            // Monte Carlo over the real shop process, so the shrinking pool and
-            // tier totals are modeled exactly.
-            if(rem>0 && rollGold>=2 && level>=1 && level<=10 && tierTotal[co]>0){
-                double[] hc=RollMath.hitChances(level, co, Math.min(rem,tierTotal[co]), tierTotal[co], rollGold, 3);
-                StringBuilder rd=new StringBuilder(rollGold+"g rolldown:");
-                rd.append("  ≥1 ").append(Math.round(hc[0]*100)).append("%");
-                if(rem>=2) rd.append("  ≥2 ").append(Math.round(hc[1]*100)).append("%");
-                if(rem>=3) rd.append("  ≥3 ").append(Math.round(hc[2]*100)).append("%");
-                int eg=RollMath.expectedGoldToFirst(level, co, Math.min(rem,tierTotal[co]), tierTotal[co], 80);
-                if(eg>0) rd.append("  ·  1st ≈").append(eg).append("g");
-                TextView rdTv=new TextView(this); rdTv.setText(rd.toString());
-                rdTv.setTextColor(hc[0]>=0.7?GREEN:hc[0]>=0.4?GOLD:ASH); rdTv.setTextSize(10);
-                mid.addView(rdTv);
-            }
-            card.addView(mid);
-
-            // right side: rough "per roll" estimate, rounded to a band (no false
-            // precision, since it's computed only from what you've tapped).
-            LinearLayout vbox=new LinearLayout(this); vbox.setOrientation(LinearLayout.VERTICAL); vbox.setGravity(Gravity.CENTER);
-            vbox.setPadding(8,0,8,0);
-            double perRoll = rem<=0 ? 0 : rerollChance(name)*100.0;
-            TextView pct=new TextView(this);
-            pct.setText(rem<=0 ? "--" : "~"+roundBand((int)Math.round(perRoll))+"%");
-            // color tells the story at a glance: green = good roll, gold = ok, bone = thin
-            pct.setTextColor(rem<=0?DIM:(perRoll>=50?GREEN:perRoll>=25?GOLD:BONE));
-            pct.setTextSize(17); pct.setTypeface(null, android.graphics.Typeface.BOLD); pct.setGravity(Gravity.CENTER);
-            TextView pl=new TextView(this); pl.setText(rem<=0?"gone":"per shop"); pl.setTextColor(ASH); pl.setTextSize(9); pl.setGravity(Gravity.CENTER);
-            vbox.addView(pct); vbox.addView(pl); card.addView(vbox);
-
-            TextView minus=new TextView(this); minus.setText("\u2212"); minus.setTextColor(BLOODL); minus.setTextSize(20); minus.setGravity(Gravity.CENTER);
-            minus.setBackground(ui.box(0xFF1A0C0E,5,BLOOD,1)); minus.setWidth(50); minus.setHeight(44);
-            minus.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ pool.add(name,-1); buzz(); showPanel(); } });
-            card.addView(minus);
-            root.addView(card);
-        }
-        // legend
-        TextView legend=new TextView(this);
-        legend.setText("% = roll hit odds at this level");
-        legend.setTextColor(DIM); legend.setTextSize(10); legend.setPadding(2,8,2,0); root.addView(legend);
-
-        // death-return reminder: eliminated players' units go back to the pool
-        TextView deathTip=new TextView(this);
-        deathTip.setText("\u2620 tap a count down when a player dies to release their units");
-        deathTip.setTextColor(GOLD); deathTip.setTextSize(10); deathTip.setPadding(2,6,2,0); root.addView(deathTip);
-
-        final Button wipe=new Button(this); wipe.setText("RESET ALL"); wipe.setAllCaps(false);
-        wipe.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,2)); wipe.setTextColor(BLOODL); wipe.setTextSize(13);
-        // two-tap confirm so a stray tap can't wipe the game mid-match: first tap
-        // arms the button (label changes, auto-disarms after 3s); second tap wipes.
-        final boolean[] armed={false};
-        final Runnable disarm=new Runnable(){ public void run(){
-            armed[0]=false; wipe.setText("RESET ALL");
-            wipe.setBackground(ui.box(0xFF1A0C0E,6,BLOOD,2)); wipe.setTextColor(BLOODL);
-        }};
-        wipe.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-            if(armed[0]){ wipe.removeCallbacks(disarm); pool.reset(); undoAction=null; undoLabel=null; econUndoAction=null; econUndoLabel=null; refreshHud(); showPanel(); return; }
-            armed[0]=true; wipe.setText("TAP AGAIN TO WIPE");
-            wipe.setBackground(ui.box(BLOOD,6,BLOODL,2)); wipe.setTextColor(BONE); buzz();
-            wipe.postDelayed(disarm, 3000);
-        } });
-        LinearLayout.LayoutParams wl=new LinearLayout.LayoutParams(-1,-2); wl.setMargins(0,12,0,0); wipe.setLayoutParams(wl);
-        root.addView(wipe);
-        TextView credit=new TextView(this); credit.setText("@xanfiend"); credit.setTextColor(DIM); credit.setTextSize(10); credit.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams crl=new LinearLayout.LayoutParams(-1,-2); crl.setMargins(0,14,0,0); credit.setLayoutParams(crl);
-        root.addView(credit);
-
-        // version + get-latest link. opens GitHub in the browser (no INTERNET
-        // permission needed: the browser does the network, not this app).
-        TextView ver=new TextView(this);
-        ver.setText(APP_VERSION + "  \u00b7  tap for the latest on GitHub");
-        ver.setTextColor(GOLD); ver.setTextSize(10); ver.setGravity(Gravity.CENTER);
-        ver.setPadding(0,8,0,0);
-        LinearLayout.LayoutParams vrl=new LinearLayout.LayoutParams(-1,-2); vrl.setMargins(0,4,0,0); ver.setLayoutParams(vrl);
-        ver.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ openLatest(); } });
-        root.addView(ver);
-    }
-
     // ---- ECONOMY TAB ----
     private void buildEconomy(LinearLayout root){
         // modes without the standard economy get a banner instead of surgically
@@ -3008,7 +2305,7 @@ private boolean lastTapOk;
         if(guideTab==0) buildCoach(root);
         else if(guideTab==1) buildPosition(root);
         else if(guideTab==2) buildOpener(root);
-        else if(guideTab==3) buildAugments(root);
+        else if(guideTab==3) buildsTab.buildAugments(root);
         else itemsTab.buildItems(root);
     }
 
@@ -6765,7 +6062,7 @@ private boolean lastTapOk;
     // opens the GitHub releases page in the user's browser. Uses an Intent,
     // which does NOT require the INTERNET permission -- the browser handles
     // the network, so the app stays fully offline.
-    private void openLatest(){
+    void openLatest(){
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
