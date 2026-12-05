@@ -93,9 +93,10 @@ public final class RemoteData {
         for(int c=1;c<=5;c++){
             JSONArray tier = champs.optJSONArray(c);
             if(tier == null || tier.length() == 0) return false;
-            if(size.optInt(c, 0) <= 0) return false;   // pool math divides by this
         }
-        return true;
+        // same rule as the event size row; ints() also rejects non-numeric entries here
+        // instead of letting apply() throw on them at the next launch
+        try{ return positive(ints(size)); }catch(Exception e){ return false; }
     }
 
     /** Overlay validated JSON onto SetData. Returns true if applied. Everything is

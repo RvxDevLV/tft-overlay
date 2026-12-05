@@ -130,6 +130,13 @@ public class RemoteDataTest {
         assertFalse(RemoteData.validate(o));
     }
 
+    @Test public void nonNumericPoolSizeFailsAtSyncTime() throws Exception {
+        org.json.JSONObject o = new org.json.JSONObject(
+            "{\"setName\":\"S\",\"champs\":[[],[\"A\"],[\"B\"],[\"C\"],[\"D\"],[\"E\"]],"
+            + "\"size\":[0,30,25,\"x\",10,9]}");
+        assertFalse(RemoteData.validate(o));
+    }
+
     @Test public void positiveRequiresEveryTierOneToFive(){
         assertTrue(RemoteData.positive(new int[]{0, 30, 25, 18, 10, 9}));
         assertFalse(RemoteData.positive(new int[]{0, 30, 0, 18, 10, 9}));
