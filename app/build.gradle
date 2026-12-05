@@ -10,8 +10,8 @@ android {
         applicationId "com.xanfiend.tftoverlay"
         minSdk 24
         targetSdk 34
-        versionCode 203
-        versionName "1.99.88"
+        versionCode 204
+        versionName "1.99.89"
     }
 
     // Consistent signing: reads keystore + passwords from environment
