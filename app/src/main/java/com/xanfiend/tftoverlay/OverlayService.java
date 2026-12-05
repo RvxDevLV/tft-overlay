@@ -160,7 +160,18 @@ public class OverlayService extends Service {
     // counted into the pool once its card actually disappears, so an unaffordable
     // marked champ that keeps reappearing while you reroll at low gold (its tap does
     // nothing) no longer inflates the pool count on every poll.
-    private final java.util.Map<String,Long> huntPendingBuys = new java.util.HashMap<>();
+    // taps awaiting confirmation: taps sent, when, and the shop as read when we decided
+private static final class HuntPending {
+    int taps; long tapMs; final java.util.List<String> shopBefore;
+    HuntPending(long ms, java.util.List<String> shop){ tapMs=ms; shopBefore=shop; }
+}
+private final java.util.Map<String,HuntPending> huntPendingBuys = new java.util.HashMap<>();
+private static final long HUNT_MAX_FRAME_MS = 800;   // older frames may show a re-rolled shop: never tap from them
+private static final long HUNT_PENDING_MAX_MS = 3000; // an unconfirmed tap is dropped, not counted
+private static final long HUNT_IDLE_MS = 60_000;      // no shop text this long = game over / left TFT
+private long huntLastShopMs;
+// set by dispatchTap just before onDone runs: did the gesture actually go out?
+private boolean lastTapOk;
     private static final long HUNT_CONFIRM_MS = 900; // let the shop redraw before judging a tap
     // hunt shop-band auto-lock. The shop strip's position differs across devices
     // and TFT versions (top drawer vs bottom bar in landscape), and a wrong fixed
@@ -6047,10 +6058,10 @@ public class OverlayService extends Service {
     private static final int UI_TAP_MS = 80;
     private void dispatchTap(float x, float y, int strokeMs, final Runnable onDone){
         TFTAccessibilityService svc=TFTAccessibilityService.instance;
-        if(svc==null){ onDone.run(); return; }
+        if(svc==null){ lastTapOk=false; onDone.run(); return; }
         // never let two injected taps overlap — that is what can drop the user's
         // own touch on some ROMs; the caller still advances via onDone
-        if(injecting){ addScanLog("skip overlapping tap"); onDone.run(); return; }
+        if(injecting){ addScanLog("skip overlapping tap"); lastTapOk=false; onDone.run(); return; }
         injecting=true;
         // Injected gestures land on whatever TOUCHABLE window is on top — including
         // our own STOP pill / sigil / HUD. A probe tap that coincided with the STOP
@@ -6076,7 +6087,7 @@ public class OverlayService extends Service {
         // the fallback logs when it has to fire — a dropped completion callback is
         // the fingerprint of the ROM eating the gesture, worth seeing in a report
         fallbackRef[0]=new Runnable(){ public void run(){
-            if(!fired[0]) addScanLog("tap @"+(int)x+","+(int)y+": no gesture callback — assumed landed");
+            if(!fired[0]){ addScanLog("tap @"+(int)x+","+(int)y+": no gesture callback — assumed landed"); lastTapOk=true; }
             finish.run();
         }};
         boardHandler.postDelayed(fallbackRef[0], strokeMs+500L);
@@ -6090,14 +6101,15 @@ public class OverlayService extends Service {
                     .addStroke(stroke).build();
             boolean accepted=svc.dispatchGesture(gesture,
                 new android.accessibilityservice.AccessibilityService.GestureResultCallback(){
-                    @Override public void onCompleted(android.accessibilityservice.GestureDescription d){ finish.run(); }
+                    @Override public void onCompleted(android.accessibilityservice.GestureDescription d){ lastTapOk=true; finish.run(); }
                     @Override public void onCancelled(android.accessibilityservice.GestureDescription d){
                         addScanLog("tap CANCELLED by system at "+(int)x+","+(int)y);
+                        lastTapOk=false;
                         finish.run();
                     }
                 }, null);
-            if(!accepted) addScanLog("tap REJECTED (service not ready) at "+(int)x+","+(int)y);
-        }catch(Exception e){ addScanLog("ERR dispatchTap: "+e.getMessage()); finish.run(); }
+            if(!accepted){ addScanLog("tap REJECTED (service not ready) at "+(int)x+","+(int)y); lastTapOk=false; finish.run(); }
+        }catch(Exception e){ addScanLog("ERR dispatchTap: "+e.getMessage()); lastTapOk=false; finish.run(); }
     }
 
     @SuppressWarnings("NewApi")
@@ -6849,6 +6861,7 @@ public class OverlayService extends Service {
         huntBuys.clear();
         huntCooldown.clear();
         huntPendingBuys.clear();
+        huntLastShopMs=System.currentTimeMillis();
         android.util.DisplayMetrics hdm=new android.util.DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(hdm);
         huntBandTop=shopAtTop(hdm.heightPixels>hdm.widthPixels);
@@ -6921,6 +6934,9 @@ public class OverlayService extends Service {
     // OCR pass is still in flight — OCR latency is the only pacing left.
     private void huntFastPoll(){
         if(!huntMode||huntBusy||huntOcrBusy||huntReader==null) return;
+        // the system can kill the accessibility service mid-hunt (HyperOS/MIUI);
+        // without it every tap is a no-op, so stop instead of buzzing forever
+        if(TFTAccessibilityService.instance==null){ stopHuntMode(); return; }
         // our own open panel covers the shop band and its champion-name chips get
         // read as shop cards ("Jinx" in the pool grid -> phantom buy) — wait
         if(panel!=null) return;
@@ -6944,9 +6960,10 @@ public class OverlayService extends Service {
             Bitmap crop=Bitmap.createBitmap(full,0,cropTop,w,cropBot-cropTop);
             full.recycle();
             huntOcrBusy=true;
+            final long frameMs=System.currentTimeMillis();
             new ScreenScanner(this,null).scanShopStrip(crop,w,h,
                 new ScreenScanner.ScanCallback(){
-                    public void onResult(ScreenScanner.ScanResult r){ huntOcrBusy=false; handleHuntResult(r,cropTop); }
+                    public void onResult(ScreenScanner.ScanResult r){ huntOcrBusy=false; handleHuntResult(r,cropTop,frameMs); }
                     public void onError(String msg){ huntOcrBusy=false; }
                 });
         }catch(Exception e){
@@ -6958,7 +6975,22 @@ public class OverlayService extends Service {
         }
     }
 
-    private void stopHuntMode(){
+    /** Called when another app takes the screen: the hunt reads the whole display,
+     *  so it must never keep tapping outside TFT. */
+    static void stopHuntIfRunning(){
+        final OverlayService s=_instance;
+        if(s==null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable(){ public void run(){
+            if(s.huntMode){
+                Toast.makeText(s,"Hunt stopped — TFT left the screen",Toast.LENGTH_LONG).show();
+                s.stopHuntMode(false);
+            }
+        }});
+    }
+
+    private void stopHuntMode(){ stopHuntMode(true); }
+
+    private void stopHuntMode(boolean reopenPanel){
         huntMode=false;
         if(huntPollRunnable!=null){ boardHandler.removeCallbacks(huntPollRunnable); huntPollRunnable=null; }
         if(huntCountdownRunnable!=null){ boardHandler.removeCallbacks(huntCountdownRunnable); huntCountdownRunnable=null; }
@@ -6969,7 +7001,7 @@ public class OverlayService extends Service {
         buzzDone();
         addScanLog("hunt: stopped, bought "+huntBuys.size()+" "+huntBuys);
         refreshHud();
-        mode=0; showPanel();
+        if(reopenPanel){ mode=0; showPanel(); }
     }
 
     @SuppressWarnings("NewApi")
@@ -6998,9 +7030,10 @@ public class OverlayService extends Service {
                             int cropBot   =   shopTop? sh*47/100 : sh*95/100;
                             Bitmap crop=Bitmap.createBitmap(full,0,cropTop,sw,cropBot-cropTop);
                             full.recycle();
+                            final long frameMs=System.currentTimeMillis();
                             new ScreenScanner(OverlayService.this,null).scanShopStrip(crop,sw,sh,
                                 new ScreenScanner.ScanCallback(){
-                                    public void onResult(ScreenScanner.ScanResult r){ handleHuntResult(r,cropTop); }
+                                    public void onResult(ScreenScanner.ScanResult r){ handleHuntResult(r,cropTop,frameMs); }
                                     public void onError(String msg){ addScanLog("hunt OCR err: "+msg); }
                                 });
                         }catch(Exception e){ addScanLog("ERR hunt scan: "+e.getMessage()); }
@@ -7010,12 +7043,13 @@ public class OverlayService extends Service {
         }catch(Exception e){ addScanLog("ERR huntShopScan: "+e.getMessage()); }
     }
 
-    private void handleHuntResult(ScreenScanner.ScanResult r, final int cropTop){
+    private void handleHuntResult(ScreenScanner.ScanResult r, final int cropTop, final long frameMs){
         if(!huntMode) return;
         // shop-band auto-lock: a band that shows card names is the shop; a band
         // that stays empty is the wrong guess (or the shop is closed) — flip and
         // try the other one until cards appear, then lock. If a locked band goes
         // quiet for a long stretch (rotation, layout change), search again.
+        long now=System.currentTimeMillis();
         if(r.shopChampions.isEmpty()){
             huntBandMisses++;
             if(!huntBandLocked && huntBandMisses>=3){
@@ -7025,31 +7059,47 @@ public class OverlayService extends Service {
                 huntBandLocked=false; huntBandMisses=0;
                 addScanLog("hunt: shop lost — searching both bands again");
             }
+            if(now-huntLastShopMs>HUNT_IDLE_MS){
+                Toast.makeText(this,"Hunt stopped — no shop seen for a minute",Toast.LENGTH_LONG).show();
+                stopHuntMode();
+                return;
+            }
         } else {
             if(!huntBandLocked) addScanLog("hunt: shop found in the "+(huntBandTop?"top":"bottom")+" band");
-            huntBandLocked=true; huntBandMisses=0;
+            huntBandLocked=true; huntBandMisses=0; huntLastShopMs=now;
         }
-        long now=System.currentTimeMillis();
-        // Resolve taps from a previous frame: once enough time has passed for the shop
-        // to redraw, a marked champ that VANISHED was actually bought (count it); one
-        // still sitting in the shop was NOT bought (couldn't afford it) — never count.
-        if(!huntPendingBuys.isEmpty()){
-            java.util.Iterator<java.util.Map.Entry<String,Long>> it=huntPendingBuys.entrySet().iterator();
+        // Resolve taps from earlier frames. An empty read proves nothing (OCR miss,
+        // panel in the way), so wait for a read that shows cards. A tap is judged
+        // only by a frame captured AFTER the shop had time to redraw, and only
+        // against the shop as it was when we tapped (HuntLogic.bought): a re-roll
+        // in between is not a buy.
+        if(!huntPendingBuys.isEmpty() && !r.shopChampions.isEmpty()){
+            java.util.Iterator<java.util.Map.Entry<String,HuntPending>> it=huntPendingBuys.entrySet().iterator();
             while(it.hasNext()){
-                java.util.Map.Entry<String,Long> e=it.next();
-                if(now-e.getValue()<HUNT_CONFIRM_MS) continue; // give the shop time to update
+                java.util.Map.Entry<String,HuntPending> e=it.next();
+                HuntPending hp=e.getValue();
+                if(frameMs-hp.tapMs<HUNT_CONFIRM_MS){
+                    if(now-hp.tapMs>HUNT_PENDING_MAX_MS) it.remove();
+                    continue; // frame is from before the shop could redraw
+                }
                 String pn=e.getKey();
-                if(!r.shopChampions.contains(pn)){
-                    pool.add(pn,1); // a bought copy leaves the pool
-                    huntBuys.add(pn);
-                    addScanLog("hunt: confirmed buy "+pn);
+                int n=HuntLogic.bought(hp.shopBefore, r.shopChampions, pn, hp.taps);
+                if(n>0){
+                    pool.add(pn,n); // bought copies leave the pool
+                    for(int i=0;i<n;i++) huntBuys.add(pn);
+                    addScanLog("hunt: confirmed buy "+pn+(n>1?" x"+n:""));
                     refreshHud();
+                } else if(n<0){
+                    addScanLog("hunt: shop changed after tapping "+pn+" — not counted");
                 } else {
                     addScanLog("hunt: "+pn+" still in shop — not bought (unaffordable)");
                 }
                 it.remove();
             }
         }
+        // a frame this old may show a shop that has since been re-rolled — a tap
+        // from it could land on a different card, so only use fresh frames to buy
+        if(now-frameMs>HUNT_MAX_FRAME_MS) return;
         // The shop band does NOT contain the player's gold counter (it sits bottom-
         // right in landscape, below the shop). The 1-2 digit numbers in this band are
         // the cards' COST badges, which must not be mistaken for gold — so don't sync
@@ -7067,34 +7117,42 @@ public class OverlayService extends Service {
         }
         if(toBuy.isEmpty()) return;
         huntBusy=true;
-        huntBuyNext(toBuy, tapAt, 0, cropTop);
+        huntBuyNext(toBuy, tapAt, 0, cropTop, new java.util.ArrayList<>(r.shopChampions));
     }
 
     private void huntBuyNext(final java.util.List<String> names, final java.util.List<int[]> pos,
-                             final int idx, final int cropTop){
+                             final int idx, final int cropTop, final java.util.List<String> shopBefore){
         if(!huntMode || idx>=names.size()){ huntBusy=false; return; }
         final String name=names.get(idx);
         int[] pt=pos.get(idx);
         addScanLog("hunt: buying "+name+" @"+pt[0]+","+(cropTop+pt[1]));
         dispatchTap(pt[0], cropTop+pt[1], new Runnable(){ public void run(){
-            // fast capture sees the next shop within ~0.4s, so a short cooldown is
-            // enough to outlive the stale frame; the 1/sec path needs more margin.
-            // A premature re-tap is harmless anyway — the slot is empty once bought
-            // and TFT ignores taps on empty slots.
-            huntCooldown.put(name, System.currentTimeMillis()+(huntFast?550:2500));
-            // don't count yet — wait until the next frame confirms the card left the
-            // shop (handleHuntResult). This prevents counting taps that did nothing
-            // because the champ was unaffordable.
-            huntPendingBuys.put(name, System.currentTimeMillis());
-            buzz();
-            if(btnLabel!=null){
-                btnLabel.setText("+"+name.split(" ")[0]);
-                boardHandler.postDelayed(new Runnable(){ public void run(){
-                    if(huntMode&&btnLabel!=null) btnLabel.setText("HUNT");
-                }},1200);
+            if(!lastTapOk){
+                // service gone, tap skipped or rejected: nothing was sent, so no cooldown,
+                // no pending buy, no buzz — the next frame simply tries again
+                addScanLog("hunt: tap on "+name+" not sent");
+            } else {
+                // fast capture sees the next shop within ~0.4s, so a short cooldown is
+                // enough to outlive the stale frame; the 1/sec path needs more margin.
+                // A premature re-tap is harmless anyway — the slot is empty once bought
+                // and TFT ignores taps on empty slots.
+                long t=System.currentTimeMillis();
+                huntCooldown.put(name, t+(huntFast?550:2500));
+                // don't count yet — a later frame must show the card gone (handleHuntResult),
+                // so taps that did nothing (unaffordable) are never counted
+                HuntPending hp=huntPendingBuys.get(name);
+                if(hp==null){ hp=new HuntPending(t,shopBefore); huntPendingBuys.put(name,hp); }
+                hp.taps++; hp.tapMs=t;
+                buzz();
+                if(btnLabel!=null){
+                    btnLabel.setText("+"+name.split(" ")[0]);
+                    boardHandler.postDelayed(new Runnable(){ public void run(){
+                        if(huntMode&&btnLabel!=null) btnLabel.setText("HUNT");
+                    }},1200);
+                }
             }
             boardHandler.postDelayed(new Runnable(){ public void run(){
-                huntBuyNext(names,pos,idx+1,cropTop);
+                huntBuyNext(names,pos,idx+1,cropTop,shopBefore);
             }},70);
         }});
     }
